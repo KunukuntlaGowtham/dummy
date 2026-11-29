@@ -89,6 +89,16 @@ final class Supa {
         return r;
     }
 
+    /** POST /rest/v1/{path} with a JSON body, as you (renewed first when it is about to end, and once more on a 401). */
+    static Reply post(Context c, String path, JSONObject body) throws Exception {
+        if (!signedIn(c)) return new Reply(401, "not signed in");
+        SharedPreferences sp = prefs(c);
+        if (System.currentTimeMillis() > sp.getLong("expires", 0) - 120_000) renew(c);
+        Reply r = send("POST", "/rest/v1/" + path, sp.getString("access", ""), body.toString());
+        if (r.code == 401 && renew(c)) r = send("POST", "/rest/v1/" + path, sp.getString("access", ""), body.toString());
+        return r;
+    }
+
     private static boolean keep(Context c, JSONObject j) {
         String a = j.optString("access_token", "");
         if (a.isEmpty()) return false;

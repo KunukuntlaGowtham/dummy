@@ -60,6 +60,14 @@ public class MainActivity extends Activity {
         super.onResume();
         // Back from Accessibility settings or the TTD app: what changed there shows here.
         if (Supa.signedIn(this) && scroll != null) showMain();
+        // The licence asked when it is due (2 hours after the last answer), the screen redrawn after.
+        if (Supa.signedIn(this)) {
+            long before = License.checkedAt(this);
+            License.checkIfDue(this);
+            main.postDelayed(() -> {
+                if (scroll != null && License.checkedAt(this) != before) showMain();
+            }, 4000);
+        }
     }
 
     // ---- sign in ----
@@ -86,6 +94,7 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 String err = Supa.signIn(this, e, p);
                 String loadErr = err.isEmpty() ? Booking.refresh(this) : "";
+                if (err.isEmpty()) License.forget(this); // a new sign-in is checked afresh
                 main.post(() -> {
                     if (!err.isEmpty()) {
                         in.setEnabled(true);
@@ -95,6 +104,10 @@ public class MainActivity extends Activity {
                     }
                     showMain();
                     if (!loadErr.isEmpty()) toast(loadErr);
+                    License.check(this, ok -> {
+                        if (scroll != null) showMain();
+                        if (!ok) toast("⛔ " + License.why(this));
+                    });
                 });
             }).start();
         });
@@ -118,11 +131,38 @@ public class MainActivity extends Activity {
         Button out = small("Sign out", 0xFF757575);
         out.setOnClickListener(v -> confirm("Sign out?", "The bookings kept on this phone are cleared too.", () -> {
             Supa.signOut(this);
+            License.forget(this);
             prefs().edit().remove("rows").remove("rows_at").remove("picked_id").apply();
             showLogin();
         }));
         who.addView(out);
         box.addView(who);
+
+        // 0) the licence
+        boolean lic = License.ok(this);
+        LinearLayout lc = card(lic ? 0xFFE8F5E9 : 0xFFFFEBEE);
+        long at = License.checkedAt(this);
+        if (lic) {
+            lc.addView(bold("✅ Licence OK"));
+            String when = at == 0 ? "" : "Checked " + ago(at) + " · next check "
+                    + (System.currentTimeMillis() - at >= License.CHECK_EVERY_MS ? "now" : "in " + left(at + License.CHECK_EVERY_MS))
+                    + " (every 2 hours)";
+            if (!when.isEmpty()) lc.addView(text(when, 0xFF424242));
+        } else {
+            lc.addView(bold("⛔ Locked: " + License.why(this)));
+            lc.addView(text("📝 Fill, ▶ Go and 👥 stay off until the licence check says yes. Ask the admin if you think this is wrong.", 0xFF424242));
+        }
+        Button again = small("↻ Check now", lic ? 0xFF2E7D32 : 0xFFC62828);
+        again.setOnClickListener(v -> {
+            again.setEnabled(false);
+            again.setText("Checking…");
+            License.check(this, ok -> {
+                toast(ok ? "✓ Licence OK" : "⛔ " + License.why(this));
+                showMain();
+            });
+        });
+        lc.addView(again, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(lc);
 
         // 1) the filler on
         boolean on = serviceOn();
@@ -349,6 +389,12 @@ public class MainActivity extends Activity {
         if (FillService.instance != null) return true;
         String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         return s != null && s.toLowerCase(Locale.ROOT).contains((getPackageName() + "/").toLowerCase(Locale.ROOT));
+    }
+
+    /** "1 h 20 min" until {@code at}. */
+    private static String left(long at) {
+        long m = Math.max(1, (at - System.currentTimeMillis()) / 60_000);
+        return m < 60 ? m + " min" : (m / 60) + " h" + (m % 60 == 0 ? "" : " " + (m % 60) + " min");
     }
 
     private static String ago(long at) {

@@ -78,6 +78,26 @@ public class FillService extends AccessibilityService {
         return Booking.prefs(this);
     }
 
+    /** The licence asked again every 2 hours while the filler is on. */
+    private final Runnable licenceTick = new Runnable() {
+        @Override
+        public void run() {
+            License.check(FillService.this, ok -> showInfo());
+            h.postDelayed(this, License.CHECK_EVERY_MS);
+        }
+    };
+
+    /** Locked (no licence, or none checked for 24 h): says why, asks the server once more, and does nothing else. */
+    private boolean locked() {
+        if (License.ok(this)) return false;
+        say("⛔ " + License.why(this), 0xFFFF8A80);
+        License.check(this, ok -> {
+            if (ok) say("✓ Licence OK - tap again", 0xFFA5D6A7);
+            else say("⛔ " + License.why(this), 0xFFFF8A80);
+        });
+        return true;
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
@@ -85,6 +105,8 @@ public class FillService extends AccessibilityService {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         buildPill();
         NetTime.checkIfDue();
+        License.checkIfDue(this);
+        h.postDelayed(licenceTick, License.CHECK_EVERY_MS);
         LiveClock.show(this);
         LiveClock.setShown(false);
         queueCheck();
@@ -129,6 +151,7 @@ public class FillService extends AccessibilityService {
     private void check() {
         checkQueued = false;
         lastCheck = SystemClock.uptimeMillis();
+        License.checkIfDue(this); // only asks the server when 2 hours have passed
         boolean busy = filler != null && filler.running() || goRunning();
         String front = Nodes.frontPackage(this);
         boolean ttd = TTD.equals(front);
@@ -163,6 +186,7 @@ public class FillService extends AccessibilityService {
     /** Fill by itself: once per visit of the page, when its boxes held still for two looks. */
     private void maybeAuto() {
         if (autoDone || formLooks < 2 || picker != null || goRunning() || !prefs().getBoolean("auto", true)) return;
+        if (!License.ok(this)) return;
         Booking b = Booking.picked(this);
         if (b == null) return;
         autoDone = true;
@@ -209,6 +233,7 @@ public class FillService extends AccessibilityService {
             filler.cancel();
             return;
         }
+        if (locked()) return;
         Booking b = Booking.picked(this);
         if (b == null) {
             openPicker();
@@ -224,6 +249,7 @@ public class FillService extends AccessibilityService {
             return;
         }
         if (filler != null && filler.running()) filler.cancel();
+        if (locked()) return;
         Booking b = Booking.picked(this);
         if (b == null) {
             openPicker();
@@ -377,7 +403,8 @@ public class FillService extends AccessibilityService {
             return;
         }
         Booking b = Booking.picked(this);
-        if (!Supa.signedIn(this)) say("Open TTD Filler and sign in", 0xFFFFAB91);
+        if (Supa.signedIn(this) && !License.ok(this)) say("⛔ " + License.why(this), 0xFFFF8A80);
+        else if (!Supa.signedIn(this)) say("Open TTD Filler and sign in", 0xFFFFAB91);
         else if (b == null) say("No booking picked - tap 👥", 0xFFFFE082);
         else say(b.title() + (prefs().getBoolean("auto", true) ? "\nfills by itself on the pilgrim page" : ""), Color.WHITE);
     }
@@ -398,6 +425,7 @@ public class FillService extends AccessibilityService {
             closePicker();
             return;
         }
+        if (locked()) return;
         DisplayMetrics dm = getResources().getDisplayMetrics();
         // Back closes it (it holds the keys while its search box is open).
         LinearLayout panel = new LinearLayout(this) {
