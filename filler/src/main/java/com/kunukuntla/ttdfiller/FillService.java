@@ -60,7 +60,8 @@ public class FillService extends AccessibilityService {
     private GoRun go;
     private Button goBtn;
 
-    private boolean checkQueued, autoDone;
+    private boolean checkQueued, autoDone, wasTtd;
+    private long lastListTry;
     /** The page as the last look read it (a fill started right after uses it instead of reading again). */
     private Form lastForm;
     private long lastFormAt;
@@ -155,6 +156,15 @@ public class FillService extends AccessibilityService {
         boolean busy = filler != null && filler.running() || goRunning();
         String front = Nodes.frontPackage(this);
         boolean ttd = TTD.equals(front);
+        if (ttd && !busy) {
+            long age = System.currentTimeMillis() - Booking.refreshedAt(this);
+            long sinceTry = SystemClock.uptimeMillis() - lastListTry;
+            if ((!wasTtd && age > 20_000 || age > 2 * 60_000) && (lastListTry == 0 || sinceTry > 30_000)) {
+                lastListTry = SystemClock.uptimeMillis(); // offline: tried again at most every 30 s
+                Booking.refreshAsync(this, this::showInfo);
+            }
+        }
+        wasTtd = ttd;
         int boxes = 0;
         if (!busy && (ttd || BROWSERS.contains(front))) {
             lastForm = Form.read(this);
@@ -496,7 +506,7 @@ public class FillService extends AccessibilityService {
             }
         });
         Runnable load = () -> {
-            status.setText("Loading bookings…");
+            status.setText(Booking.cached(this).isEmpty() ? "Loading bookings…" : "Updating the list…");
             new Thread(() -> {
                 String err = Booking.refresh(this);
                 h.post(() -> {
@@ -525,7 +535,7 @@ public class FillService extends AccessibilityService {
         }
         render.run();
         if (!Supa.signedIn(this)) status.setText("Sign in in the TTD Filler app first");
-        else if (Booking.cached(this).isEmpty() || System.currentTimeMillis() - Booking.refreshedAt(this) > 10 * 60_000) load.run();
+        else load.run(); // always the latest list (a booking just saved on the site shows); the last list meanwhile
     }
 
     private void fillRows(LinearLayout rows, TextView status, String query) {

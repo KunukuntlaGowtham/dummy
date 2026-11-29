@@ -49,10 +49,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (!Supa.signedIn(this)) showLogin();
-        else {
-            showMain();
-            if (Booking.cached(this).isEmpty() || System.currentTimeMillis() - Booking.refreshedAt(this) > 10 * 60_000) reload();
-        }
+        else showMain(); // the list is read again in onResume
     }
 
     @Override
@@ -60,6 +57,8 @@ public class MainActivity extends Activity {
         super.onResume();
         // Back from Accessibility settings or the TTD app: what changed there shows here.
         if (Supa.signedIn(this) && scroll != null) showMain();
+        // The latest bookings each time the app comes up (one saved on the site a moment ago shows).
+        if (Supa.signedIn(this) && scroll != null && System.currentTimeMillis() - Booking.refreshedAt(this) > 20_000) reload();
         // The licence asked when it is due (2 hours after the last answer), the screen redrawn after.
         if (Supa.signedIn(this)) {
             long before = License.checkedAt(this);

@@ -126,6 +126,26 @@ final class Booking {
         return prefs(c).getLong("rows_at", 0);
     }
 
+    private static volatile boolean refreshing;
+
+    /**
+     * The list read again in the background (one at a time); {@code done} runs on the main thread
+     * afterwards (also when it failed - the last list stays). Quiet: nothing is said on failure.
+     */
+    static void refreshAsync(Context c, Runnable done) {
+        if (refreshing || !Supa.signedIn(c)) return;
+        refreshing = true;
+        Context app = c.getApplicationContext();
+        new Thread(() -> {
+            try {
+                refresh(app);
+            } finally {
+                refreshing = false;
+                if (done != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(done);
+            }
+        }, "bookings").start();
+    }
+
     /** Reads every booking from ttd_db again (waits for the network). "" when done, else what went wrong. */
     static String refresh(Context c) {
         try {
