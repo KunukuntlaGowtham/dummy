@@ -59,6 +59,12 @@ public class FillService extends AccessibilityService {
     private Filler filler;
     private GoRun go;
     private Button goBtn;
+    /** 🗑 on the button: shown while a card is kept; two taps delete it. */
+    private Button binBtn;
+    private long binArmedUntil;
+    private CardFill cardFill;
+    private boolean onCardPage, cardDone;
+    private int cardLooks, cardGone;
 
     private boolean checkQueued, autoDone, wasTtd;
     private long lastListTry;
@@ -126,6 +132,7 @@ public class FillService extends AccessibilityService {
     public void onDestroy() {
         if (go != null) go.cancel();
         if (filler != null) filler.cancel();
+        if (cardFill != null) cardFill.cancel();
         LiveClock.hide();
         closePicker();
         if (pillShown) {
@@ -153,7 +160,7 @@ public class FillService extends AccessibilityService {
         checkQueued = false;
         lastCheck = SystemClock.uptimeMillis();
         License.checkIfDue(this); // only asks the server when 2 hours have passed
-        boolean busy = filler != null && filler.running() || goRunning();
+        boolean busy = filler != null && filler.running() || goRunning() || cardRunning();
         String front = Nodes.frontPackage(this);
         boolean ttd = TTD.equals(front);
         if (ttd && !busy) {
@@ -166,13 +173,30 @@ public class FillService extends AccessibilityService {
         }
         wasTtd = ttd;
         int boxes = 0;
+        boolean cardPage = false;
         if (!busy && (ttd || BROWSERS.contains(front))) {
             lastForm = Form.read(this);
             lastFormAt = SystemClock.uptimeMillis();
             boxes = lastForm.pilgrims.size();
+            cardPage = lastForm.isCardPage();
         }
-        setPillShown(ttd || boxes > 0 || busy || picker != null);
+        if (!busy) onCardPage = cardPage;
+        setPillShown(ttd || boxes > 0 || cardPage || busy || picker != null);
+        updateBin();
         if (busy) return;
+        if (cardPage) {
+            cardGone = 0;
+            cardLooks++;
+            maybeCardAuto();
+            if (!cardDone && cardLooks < 2) {
+                h.removeCallbacks(secondLook);
+                h.postDelayed(secondLook, 120);
+            }
+        } else {
+            cardLooks = 0;
+            // Off the card page for a moment: the next time it comes up it is filled again.
+            if (++cardGone >= 3) cardDone = false;
+        }
         if (boxes > 0) {
             goneLooks = 0;
             formLooks = boxes == lastBoxes ? formLooks + 1 : 1;
@@ -234,6 +258,79 @@ public class FillService extends AccessibilityService {
         return go != null && go.running();
     }
 
+    private boolean cardRunning() {
+        return cardFill != null && cardFill.running();
+    }
+
+    // ---- 💳 the payment page ----
+
+    /** The card filled by itself: once per visit of the payment page, when its boxes held still for two looks. */
+    private void maybeCardAuto() {
+        if (cardDone || cardLooks < 2 || picker != null || !prefs().getBoolean("card_auto", true)) return;
+        if (!Card.has(this) || !License.ok(this)) return;
+        cardDone = true;
+        startCard(lastForm);
+    }
+
+    private void startCard(Form f) {
+        if (cardRunning()) return;
+        cardDone = true;
+        Card c = Card.load(this);
+        if (c == null) {
+            say("💳 No card kept - add it in the TTD Filler app", 0xFFFFE082);
+            updateBin();
+            return;
+        }
+        cardFill = new CardFill(this, c, (ok, r, details) -> {
+            if (ok && prefs().getBoolean("card_forget", false)) {
+                Card.clear(this);
+                r += "\n🗑 Card deleted from this phone (as you set)";
+            }
+            report = r;
+            reportOk = ok;
+            reportUntil = SystemClock.uptimeMillis() + 20_000;
+            prefs().edit().putString("last_report", r).putString("last_details", details)
+                    .putLong("last_report_at", System.currentTimeMillis()).apply();
+            fillBtn.setText("📝 Fill");
+            updateBin();
+            showInfo();
+            h.postDelayed(FillService.this::showInfo, 20_100);
+        });
+        fillBtn.setText("⏹ Stop");
+        say("💳 Filling the card…", 0xFFFFE082);
+        lastForm = null;
+        cardFill.start(f);
+    }
+
+    private void updateBin() {
+        if (binBtn == null) return;
+        int want = Card.has(this) ? View.VISIBLE : View.GONE;
+        if (binBtn.getVisibility() != want) binBtn.setVisibility(want);
+    }
+
+    /** 🗑: a first tap asks, a second one within 3 s deletes the card from this phone. */
+    private void binTapped() {
+        if (!Card.has(this)) {
+            updateBin();
+            return;
+        }
+        if (SystemClock.uptimeMillis() > binArmedUntil) {
+            binArmedUntil = SystemClock.uptimeMillis() + 3000;
+            say("Tap 🗑 again to delete the card " + Card.label(this) + " from this phone", 0xFFFFAB91);
+            h.postDelayed(this::showInfo, 3100);
+            return;
+        }
+        binArmedUntil = 0;
+        if (cardRunning()) cardFill.cancel();
+        Card.clear(this);
+        updateBin();
+        report = "🗑 Card deleted from this phone";
+        reportOk = true;
+        reportUntil = SystemClock.uptimeMillis() + 5000;
+        showInfo();
+        h.postDelayed(this::showInfo, 5100);
+    }
+
     private void fillTapped() {
         if (goRunning()) {
             go.cancel();
@@ -243,7 +340,18 @@ public class FillService extends AccessibilityService {
             filler.cancel();
             return;
         }
+        if (cardRunning()) {
+            cardFill.cancel();
+            return;
+        }
         if (locked()) return;
+        // On the payment page 📝 fills the card.
+        Form f = lastForm != null && SystemClock.uptimeMillis() - lastFormAt < 1500 ? lastForm : Form.read(this);
+        if (f.isCardPage()) {
+            if (!Card.has(this)) say("💳 No card kept - add it in the TTD Filler app (💳 Card)", 0xFFFFE082);
+            else startCard(f);
+            return;
+        }
         Booking b = Booking.picked(this);
         if (b == null) {
             openPicker();
@@ -259,6 +367,7 @@ public class FillService extends AccessibilityService {
             return;
         }
         if (filler != null && filler.running()) filler.cancel();
+        if (cardRunning()) cardFill.cancel();
         if (locked()) return;
         Booking b = Booking.picked(this);
         if (b == null) {
@@ -306,6 +415,7 @@ public class FillService extends AccessibilityService {
         fillBtn = chip("📝 Fill", 0xFF7E57C2);
         goBtn = chip("▶ Go", 0xFF2E7D32);
         Button pick = chip("👥", 0xFF5E35B1);
+        binBtn = chip("🗑", 0xFFC62828);
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         gap.leftMargin = dp(6);
         LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
@@ -313,6 +423,9 @@ public class FillService extends AccessibilityService {
         row.addView(fillBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
         row.addView(goBtn, gap2);
         row.addView(pick, gap);
+        LinearLayout.LayoutParams gap3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        gap3.leftMargin = dp(6);
+        row.addView(binBtn, gap3);
         pill.addView(row);
 
         info = new TextView(this);
@@ -334,6 +447,8 @@ public class FillService extends AccessibilityService {
         dragger(fillBtn, this::fillTapped);
         dragger(goBtn, this::goTapped);
         dragger(pick, this::openPicker);
+        dragger(binBtn, this::binTapped);
+        updateBin();
         dragger(info, () -> {
             // A tap on the words: the last report in full for a while.
             if (!report.isEmpty()) {
@@ -407,7 +522,8 @@ public class FillService extends AccessibilityService {
 
     /** The words under the button: the last fill's report for 15 s, else the booking picked. */
     private void showInfo() {
-        if (info == null || filler != null && filler.running() || goRunning()) return;
+        if (info == null || filler != null && filler.running() || goRunning() || cardRunning()) return;
+        if (SystemClock.uptimeMillis() < binArmedUntil) return; // "tap 🗑 again" stays up
         if (!report.isEmpty() && SystemClock.uptimeMillis() < reportUntil) {
             say(shortReport(), reportOk ? 0xFFA5D6A7 : 0xFFFFAB91);
             return;
@@ -415,6 +531,11 @@ public class FillService extends AccessibilityService {
         Booking b = Booking.picked(this);
         if (Supa.signedIn(this) && !License.ok(this)) say("⛔ " + License.why(this), 0xFFFF8A80);
         else if (!Supa.signedIn(this)) say("Open TTD Filler and sign in", 0xFFFFAB91);
+        else if (onCardPage) {
+            if (!Card.has(this)) say("💳 No card kept - add it in the TTD Filler app", 0xFFFFE082);
+            else say("💳 " + Card.label(this) + (prefs().getBoolean("card_auto", true)
+                    ? "\nfills by itself on this page" : "\ntap 📝 Fill to fill it"), Color.WHITE);
+        }
         else if (b == null) say("No booking picked - tap 👥", 0xFFFFE082);
         else say(b.title() + (prefs().getBoolean("auto", true) ? "\nfills by itself on the pilgrim page" : ""), Color.WHITE);
     }

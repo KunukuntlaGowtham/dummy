@@ -26,6 +26,9 @@ final class Form {
     /** Contact boxes the page also has (mobile, email, gothram, city, state, country, district, pincode). */
     final Map<String, AccessibilityNodeInfo> contact = new LinkedHashMap<>();
     AccessibilityNodeInfo continueButton;
+    /** The card boxes of a payment page ("Pay via new card"), by {@link #cardOf} key. */
+    final Map<String, AccessibilityNodeInfo> card = new LinkedHashMap<>();
+    AccessibilityNodeInfo proceedButton;
 
     static Form read(AccessibilityService s) {
         Form f = new Form();
@@ -35,8 +38,14 @@ final class Form {
                 f.continueButton = n;
                 continue;
             }
+            if (Nodes.isButton(n) && f.proceedButton == null && Match.norm(Nodes.label(n)).matches("(button )?(proceed|pay|pay now|make payment|proceed to pay)")) {
+                f.proceedButton = n;
+                continue;
+            }
             if (!Nodes.isField(n)) continue;
             String label = labelOf(n);
+            String ck = cardOf(label);
+            if (ck != null && !f.card.containsKey(ck)) f.card.put(ck, n);
             int slot = slotOf(label);
             if (slot >= 0) {
                 if (slot == NAME || cur == null || cur[slot] != null) {
@@ -76,6 +85,30 @@ final class Form {
         if (l.equals("name") || l.equals("fullname") || l.equals("pilgrimname") || l.equals("nameofthepilgrim")
                 || l.equals("devoteename")) return NAME;
         return -1;
+    }
+
+    /** A payment page's card box: number, expiry (or month / year), cvv, name; null when it is none. */
+    static String cardOf(String label) {
+        String l = Match.squash(label);
+        if (l.isEmpty()) return null;
+        if (l.contains("cvv") || l.contains("cvc") || l.contains("securitycode") || l.equals("cvn")) return "cvv";
+        if (l.contains("nameoncard") || l.contains("cardholder") || l.contains("holdername") || l.equals("cardname")
+                || l.contains("nameonthecard")) return "name";
+        if (l.contains("cardnumber") || l.contains("cardno")) return "number";
+        if (l.contains("expiry") || l.contains("expiration") || l.contains("validthru") || l.contains("validtill")
+                || l.contains("validupto") || l.contains("mmyy") || l.equals("expdate") || l.equals("exp")) {
+            boolean month = l.contains("month") || l.endsWith("mm"), year = l.contains("year") || l.endsWith("yy") && !l.contains("mmyy");
+            if (month && !year) return "month";
+            if (year && !month) return "year";
+            return "expiry";
+        }
+        return null;
+    }
+
+    /** A payment page: its card number box and its CVV or expiry, and no pilgrim boxes. */
+    boolean isCardPage() {
+        return pilgrims.isEmpty() && card.containsKey("number")
+                && (card.containsKey("cvv") || card.containsKey("expiry") || card.containsKey("month"));
     }
 
     static String contactOf(String label) {

@@ -40,6 +40,9 @@ public class MainActivity extends Activity {
     private TextView listHead;
     private String query = "";
     private boolean loading;
+    /** The card being typed in (kept only in memory, so a redrawn screen keeps it; gone once saved). */
+    private boolean editingCard;
+    private String dNum = "", dExp = "", dCvv = "", dName = "", cardErr = "";
 
     private SharedPreferences prefs() {
         return Booking.prefs(this);
@@ -128,9 +131,11 @@ public class MainActivity extends Activity {
         who.addView(text("Signed in as " + Supa.email(this), 0xFF616161),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button out = small("Sign out", 0xFF757575);
-        out.setOnClickListener(v -> confirm("Sign out?", "The bookings kept on this phone are cleared too.", () -> {
+        out.setOnClickListener(v -> confirm("Sign out?", "The bookings and the card kept on this phone are cleared too.", () -> {
             Supa.signOut(this);
             License.forget(this);
+            Card.clear(this);
+            clearCardDraft();
             prefs().edit().remove("rows").remove("rows_at").remove("picked_id").apply();
             showLogin();
         }));
@@ -262,6 +267,9 @@ public class MainActivity extends Activity {
         g.addView(pay);
         box.addView(g);
 
+        // 3c) 💳 the card for the payment page, kept only on this phone
+        box.addView(cardCard());
+
         // 4) the last fill
         String last = prefs().getString("last_report", "");
         if (!last.isEmpty()) {
@@ -329,6 +337,115 @@ public class MainActivity extends Activity {
         scroll.addView(box);
         setContentView(scroll);
         scroll.post(() -> scroll.scrollTo(0, keepY));
+    }
+
+    // ---- 💳 the card ----
+
+    private LinearLayout cardCard() {
+        boolean has = Card.has(this);
+        boolean edit = editingCard || !has;
+        // No screenshots and no screen recording while the card is being typed in.
+        if (edit && (dNum.length() + dCvv.length() > 0 || editingCard)) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+
+        LinearLayout c = card(0xFFE3F2FD);
+        if (!edit) {
+            c.addView(bold("💳 Card kept: " + Card.label(this)));
+            c.addView(text("Only on this phone, locked by the phone's keystore - never sent anywhere. Saved "
+                    + ago(Card.savedAt(this)) + ". On TTD's \"Pay via new card\" page it fills Card number, Expiry, CVV and "
+                    + "Name on Card; you press Proceed.", 0xFF424242));
+            LinearLayout row = new LinearLayout(this);
+            Button change = small("✏ Change", 0xFF1565C0);
+            change.setOnClickListener(v -> {
+                editingCard = true;
+                cardErr = "";
+                showMain();
+            });
+            Button del = small("🗑 Delete card", 0xFFC62828);
+            del.setOnClickListener(v -> confirm("Delete the card?", "It is removed from this phone, with its key.", () -> {
+                Card.clear(this);
+                clearCardDraft();
+                toast("🗑 Card deleted from this phone");
+                showMain();
+            }));
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gap.leftMargin = dp(8);
+            row.addView(change);
+            row.addView(del, gap);
+            c.addView(row);
+        } else {
+            c.addView(bold(has ? "💳 Change the card" : "💳 Card for the payment page"));
+            c.addView(text("Kept only on this phone (locked by the phone's keystore), never sent anywhere. "
+                    + "Fills TTD's \"Pay via new card\" page at once. 🗑 deletes it.", 0xFF424242));
+            EditText num = cardField("Card number", InputType.TYPE_CLASS_NUMBER, dNum, t -> dNum = t);
+            EditText exp = cardField("Expiry MM/YY", InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_DATE, dExp, t -> dExp = t);
+            EditText cvv = cardField("CVV", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD, dCvv, t -> dCvv = t);
+            EditText nm = cardField("Name on card", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                    | InputType.TYPE_TEXT_VARIATION_PERSON_NAME | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, dName, t -> dName = t);
+            c.addView(num);
+            LinearLayout two = new LinearLayout(this);
+            two.addView(exp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            two.addView(cvv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            c.addView(two);
+            c.addView(nm);
+            if (!cardErr.isEmpty()) c.addView(text("✗ " + cardErr, 0xFFC62828));
+            LinearLayout row = new LinearLayout(this);
+            Button save = small("💾 Save card", 0xFF2E7D32);
+            save.setOnClickListener(v -> {
+                String[] why = {""};
+                Card card = Card.from(dNum, dExp, dCvv, dName, why);
+                if (card == null) {
+                    cardErr = why[0];
+                    showMain();
+                    return;
+                }
+                String err = Card.save(this, card);
+                if (!err.isEmpty()) {
+                    cardErr = err;
+                    showMain();
+                    return;
+                }
+                clearCardDraft();
+                toast("💳 Card saved on this phone: " + Card.label(this));
+                showMain();
+            });
+            row.addView(save);
+            if (has) {
+                Button cancel = small("Cancel", 0xFF757575);
+                cancel.setOnClickListener(v -> {
+                    clearCardDraft();
+                    showMain();
+                });
+                LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                gap.leftMargin = dp(8);
+                row.addView(cancel, gap);
+            }
+            c.addView(row);
+        }
+        CheckBox auto = check("Fill the card by itself when the payment page opens", prefs().getBoolean("card_auto", true));
+        auto.setOnCheckedChangeListener((v, on) -> prefs().edit().putBoolean("card_auto", on).apply());
+        CheckBox forget = check("🗑 Delete the card once it has been filled (add it again next time)", prefs().getBoolean("card_forget", false));
+        forget.setOnCheckedChangeListener((v, on) -> prefs().edit().putBoolean("card_forget", on).apply());
+        c.addView(auto);
+        c.addView(forget);
+        return c;
+    }
+
+    /** A card box: not offered to Google autofill (the card stays in this app only), its text kept in memory. */
+    private EditText cardField(String hint, int type, String value, java.util.function.Consumer<String> keep) {
+        EditText e = field(hint, type);
+        e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        e.setText(value);
+        e.addTextChangedListener(saver(t -> {
+            keep.accept(t);
+            if (t.length() > 0) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        }));
+        return e;
+    }
+
+    private void clearCardDraft() {
+        editingCard = false;
+        dNum = dExp = dCvv = dName = cardErr = "";
     }
 
     private void fillList() {
