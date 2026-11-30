@@ -62,6 +62,9 @@ final class Filler {
         int pressWay, wayAt, pressStart;
         long pressedAt;
         boolean reopened;
+        /** What the box showed before its list was opened; lines picked again after a wrong pick. */
+        String shownBefore = "";
+        int repicks;
         int[] ways;
         java.util.Set<AccessibilityNodeInfo> optsBefore = new java.util.HashSet<>();
         Runnable then;
@@ -299,6 +302,7 @@ final class Filler {
         st.wayAt = 0;
         st.pressStart = 0;
         st.reopened = false;
+        st.repicks = 0;
         st.problem = null;
         if (st.list) {
             out.progress(st.title + " (carefully)…");
@@ -444,6 +448,7 @@ final class Filler {
         }
         st.optsBefore = new java.util.HashSet<>(Form.optionsAll(s));
         st.before = Form.wordsNear(f);
+        st.shownBefore = Form.chosen(f, st.name);
         st.ways = ways(st.careful);
         st.wayAt = 0;
         st.tapInfo = null;
@@ -474,7 +479,7 @@ final class Filler {
             }
             watchNew(st, st.openedAt + wait);
         } else if (way == TAP) {
-            tapBox(f, scrollTarget(st), info -> {
+            tapBox(f, scrollTarget(st), room(st), info -> {
                 st.tapInfo = info;
                 st.openedAt = SystemClock.uptimeMillis();
                 watchNew(st, st.openedAt + wait);
@@ -559,7 +564,12 @@ final class Filler {
             }
             confirmItem(st, SystemClock.uptimeMillis() + wait);
         } else if (way == 1) {
-            tapNode(item, false, info -> confirmItem(st, SystemClock.uptimeMillis() + wait));
+            // Tapped only once the line holds still: a list opening low on the screen makes the
+            // page scroll, and a tap where the line WAS lands on a lower line ("Transgender").
+            steadyTap(st, item, SystemClock.uptimeMillis() + 900, null, null, info -> {
+                st.pressedAt = SystemClock.uptimeMillis();
+                confirmItem(st, SystemClock.uptimeMillis() + wait);
+            });
         } else {
             item.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
             item.performAction(AccessibilityNodeInfo.ACTION_SELECT);
@@ -571,10 +581,29 @@ final class Filler {
     private void confirmItem(Step st, long until) {
         AccessibilityNodeInfo f = box(st);
         String[] chosen = {st.itemText};
-        if (f != null && (Match.fits(Form.chosen(f, st.name), chosen) || Match.fits(Form.chosen(f, st.name), st.options))) {
+        String shows = f == null ? "" : Form.chosen(f, st.name);
+        if (f != null && (Match.fits(shows, chosen) || Match.fits(shows, st.options))) {
             st.problem = null;
             st.how += ", \"" + st.itemText + "\" by " + (st.pressWay == 0 ? "click" : st.pressWay == 1 ? "tap" : "select");
             lastListBox = null; // it closed with the choice
+            st.then.run();
+            return;
+        }
+        if (f != null && !shows.isEmpty() && !shows.equals(st.shownBefore) && SystemClock.uptimeMillis() - st.pressedAt > 60
+                && !stillThere(st.item)) {
+            // The list closed with ANOTHER line chosen (the page moved under the tap): opened
+            // again and the right line tapped once it holds still.
+            if (st.repicks < 2) {
+                st.repicks++;
+                st.how += ", got \"" + shows + "\" - again";
+                st.pressStart = 1;
+                st.reopened = true;
+                lastListBox = null;
+                later(() -> beginOpen(st), 150);
+                return;
+            }
+            st.problem = "picked \"" + shows + "\" instead of \"" + st.itemText + "\" (the page moved under the tap)";
+            lastListBox = null;
             st.then.run();
             return;
         }
@@ -588,6 +617,16 @@ final class Filler {
         }
         if (SystemClock.uptimeMillis() < until) {
             later(() -> confirmItem(st, until), POLL);
+            return;
+        }
+        if (st.careful && st.repicks < 2 && st.pressWay >= 1 && !stillThere(st.item)) {
+            // Careful pass: the list went, the box still not right - opened again, picked again.
+            st.repicks++;
+            st.how += ", box shows \"" + shows + "\" - again";
+            st.pressStart = 1;
+            st.reopened = true;
+            lastListBox = null;
+            later(() -> beginOpen(st), 150);
             return;
         }
         st.pressWay++;
@@ -653,12 +692,32 @@ final class Filler {
         }, 320);
     }
 
-    /** What to scroll to so this pilgrim's whole block is in view: its last box (one scroll per pilgrim). */
+    /**
+     * What to scroll to so the box's list has room below it: for Gender this pilgrim's last box
+     * (one scroll per pilgrim); for the longer ID proof list the next pilgrim's Gender box (the
+     * last pilgrim: Continue, or the first contact box).
+     */
     private AccessibilityNodeInfo scrollTarget(Step st) {
         if (st.pilgrim < 0 || form == null) return null;
         AccessibilityNodeInfo[] p = st.pilgrim < form.pilgrims.size() ? form.pilgrims.get(st.pilgrim) : null;
         if (p == null) return null;
-        return p[Form.IDNUM] != null ? p[Form.IDNUM] : p[Form.PROOF];
+        AccessibilityNodeInfo own = p[Form.IDNUM] != null ? p[Form.IDNUM] : p[Form.PROOF];
+        if (st.slot != Form.PROOF) return own;
+        if (st.pilgrim + 1 < form.pilgrims.size()) {
+            AccessibilityNodeInfo[] q = form.pilgrims.get(st.pilgrim + 1);
+            if (q[Form.GENDER] != null) return q[Form.GENDER];
+            if (q[Form.AGE] != null) return q[Form.AGE];
+            if (q[Form.NAME] != null) return q[Form.NAME];
+        }
+        for (AccessibilityNodeInfo c : form.contact.values()) return c; // the first box under the pilgrims
+        if (form.continueButton != null) return form.continueButton;
+        return own;
+    }
+
+    /** The room (px) a box's list needs below it: 3 lines for Gender, more for the ID proofs. */
+    private int room(Step st) {
+        float d = s.getResources().getDisplayMetrics().density;
+        return Math.round((st.slot == Form.PROOF ? 240 : st.slot == Form.GENDER ? 140 : 0) * d);
     }
 
     /**
@@ -666,10 +725,22 @@ final class Filler {
      * pilgrim's last box, so the rest of the block comes into view with it), then to the box
      * itself if that wasn't enough - each time looked at every 25 ms until it holds still.
      */
-    private void tapBox(AccessibilityNodeInfo n, AccessibilityNodeInfo below, java.util.function.Consumer<String> then) {
+    private void tapBox(AccessibilityNodeInfo n, AccessibilityNodeInfo below, int room, java.util.function.Consumer<String> then) {
         Rect r = rectOf(n);
         if (Nodes.onScreen(s, r)) {
-            then.accept(tapIn(r));
+            android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+            int bottom = dm.heightPixels - Math.round(30 * dm.density);
+            if (room <= 0 || r.bottom + room <= bottom || below == null || below.equals(n)) {
+                then.accept(tapIn(r));
+                return;
+            }
+            // On screen but low: its list would open past the bottom (and the page would scroll
+            // under the tap) - what is below brought up first, so the box moves up.
+            below.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+            settle(n, SystemClock.uptimeMillis() + 450, null, r1 -> {
+                if (Nodes.onScreen(s, r1)) then.accept("moved up, " + tapIn(r1));
+                else then.accept("no place on screen " + (r1 == null ? Nodes.bounds(n).toShortString() : r1.toShortString()));
+            });
             return;
         }
         AccessibilityNodeInfo first = below != null && !below.equals(n) ? below : n;
@@ -698,7 +769,28 @@ final class Filler {
             then.accept(r);
             return;
         }
-        later(() -> settle(n, until, r, then), 25);
+        later(() -> settle(n, until, r, then), 50);
+    }
+
+    /**
+     * A real tap on a list line once it and its box hold still (the same place on two looks
+     * 60 ms apart), or at {@code until} where it is then. Not on screen: not tapped.
+     */
+    private void steadyTap(Step st, AccessibilityNodeInfo item, long until, Rect lastItem, Rect lastBox,
+                           java.util.function.Consumer<String> then) {
+        Rect ri = rectOf(item);
+        AccessibilityNodeInfo f = box(st);
+        Rect rb = f == null ? null : rectOf(f);
+        boolean still = ri != null && ri.equals(lastItem) && (rb == null || rb.equals(lastBox));
+        if (Nodes.onScreen(s, ri) && still || SystemClock.uptimeMillis() >= until) {
+            if (!Nodes.onScreen(s, ri)) {
+                then.accept("not on screen " + (ri == null ? Nodes.bounds(item).toShortString() : ri.toShortString()));
+                return;
+            }
+            then.accept((still ? "" : "moving, ") + tapIn(ri));
+            return;
+        }
+        later(() -> steadyTap(st, item, until, ri, rb, then), 60);
     }
 
     private static Rect rectOf(AccessibilityNodeInfo n) {
