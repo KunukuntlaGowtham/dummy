@@ -46,6 +46,46 @@ final class SlotPage {
         return out;
     }
 
+    private static final Pattern TITLE = Pattern.compile("^([A-Za-z]{3,})\\.?,?\\s+(\\d{4})$");
+
+    /**
+     * The month the calendar shows (year*12 + month-1), -1 with no calendar: its title
+     * ("December 2026") when it has one and some of that month's days are there, else the
+     * month most day cells belong to. (The greyed days of the months before and after, shown in
+     * the first and last rows, carry their own months.)
+     */
+    static int shownMonth(List<AccessibilityNodeInfo> nodes, Map<AccessibilityNodeInfo, int[]> cells) {
+        int t = titleMonth(nodes);
+        if (t >= 0) {
+            for (int[] d : cells.values()) if (d[2] * 12 + d[1] - 1 == t) return t;
+        }
+        return shownMonth(cells);
+    }
+
+    static int shownMonth(List<AccessibilityNodeInfo> nodes) {
+        return shownMonth(nodes, dayCells(nodes));
+    }
+
+    /** The calendar's title "December 2026" as year*12 + month-1, -1 when there is none. */
+    static int titleMonth(List<AccessibilityNodeInfo> nodes) {
+        for (AccessibilityNodeInfo n : nodes) {
+            String l = Nodes.label(n);
+            if (l.length() < 8 || l.length() > 20) continue;
+            Matcher m = TITLE.matcher(l.trim());
+            if (!m.find()) continue;
+            int mo = monthOf(m.group(1));
+            if (mo > 0) return Integer.parseInt(m.group(2)) * 12 + mo - 1;
+        }
+        return -1;
+    }
+
+    /** "Dec 2026" for year*12 + month-1. */
+    static String monthText(int k) {
+        if (k < 0) return "no month";
+        String m = MONTHS[k % 12];
+        return Character.toUpperCase(m.charAt(0)) + m.substring(1) + " " + (k / 12);
+    }
+
     /** The month most cells belong to (year*12 + month-1), -1 with no calendar. */
     static int shownMonth(Map<AccessibilityNodeInfo, int[]> cells) {
         Map<Integer, Integer> count = new HashMap<>();

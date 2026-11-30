@@ -129,6 +129,19 @@ final class GoRun {
     // ---- 1) the date ----
 
     private void tryDate(int k, int moves) {
+        tryDate(k, moves, 0, 0);
+    }
+
+    /**
+     * Your date k: the calendar moved to its month first (an arrow at a time, always the same
+     * way - it never turns back), then its day tapped. Only a day of the month shown is tapped:
+     * the greyed days of the next month in the last row (1-5 Dec under November) are never
+     * tapped - on some phones a tap there only turns the calendar, without choosing the day,
+     * and the calendar went back and forth between the two months.
+     * {@code dir}: +1 moving on, -1 moving back, 0 not moved yet; {@code looks}: reads of a
+     * month that has no cell for the day yet.
+     */
+    private void tryDate(int k, int moves, int dir, int looks) {
         if (k >= dates.size()) {
             nextRound();
             return;
@@ -142,6 +155,10 @@ final class GoRun {
                 fill(0, -1);
                 return;
             }
+            if (looks < 10) { // the calendar coming back after Refresh
+                later(() -> tryDate(k, moves, dir, looks + 1), 120);
+                return;
+            }
             end(false, "✗ The calendar went from the page");
             return;
         }
@@ -150,32 +167,52 @@ final class GoRun {
             afterDate(0);
             return;
         }
-        AccessibilityNodeInfo cell = SlotPage.cell(cells, date);
-        int shown = SlotPage.shownMonth(cells), want = date[2] * 12 + date[1] - 1;
-        if (cell == null) {
-            boolean forward = want > shown;
+        int shown = SlotPage.shownMonth(nodes, cells), want = date[2] * 12 + date[1] - 1;
+        if (shown != want) {
+            int way = want > shown ? 1 : -1;
+            if (dir != 0 && way != dir) {
+                // It went past the month (or jumped back): never turned back and forth.
+                note(SlotPage.text(date) + ": the calendar jumped to " + SlotPage.monthText(shown) + " - date skipped");
+                tryDate(k + 1, 0);
+                return;
+            }
+            boolean forward = way > 0;
             AccessibilityNodeInfo arrow = SlotPage.arrow(nodes, forward);
             if (moves >= 12 || arrow == null) {
                 note(SlotPage.text(date) + ": not on the calendar");
                 tryDate(k + 1, 0);
                 return;
             }
-            out.progress("Calendar " + (forward ? "→" : "←") + " to " + date[1] + "/" + date[2] + "…");
+            out.progress("Calendar " + (forward ? "→" : "←") + " to " + SlotPage.monthText(want) + "…");
+            log(SlotPage.monthText(shown) + " shown, " + (forward ? "→" : "←") + " to " + SlotPage.monthText(want));
             // A real tap on the arrow (this calendar ignores a plain click); a click if the month didn't move.
+            settleRead = -2;
             tapNode(arrow, () -> waitFor(() -> monthMoved(shown), 1500, 40, moved -> {
                 if (moved) {
-                    tryDate(k, moves + 1);
+                    tryDate(k, moves + 1, way, 0);
                     return;
                 }
                 arrow.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                settleRead = -2;
                 waitFor(() -> monthMoved(shown), 1200, 40, moved2 -> {
-                    if (moved2) tryDate(k, moves + 1);
+                    if (moved2) tryDate(k, moves + 1, way, 0);
                     else {
                         note(SlotPage.text(date) + ": the calendar doesn't go to that month");
                         tryDate(k + 1, 0);
                     }
                 });
             }));
+            return;
+        }
+        AccessibilityNodeInfo cell = SlotPage.cell(cells, date);
+        if (cell == null) {
+            // The right month, its day not drawn yet: looked at again for a moment - no arrow.
+            if (looks < 8) {
+                later(() -> tryDate(k, moves, dir, looks + 1), 80);
+                return;
+            }
+            note(SlotPage.text(date) + ": its day isn't on the " + SlotPage.monthText(want) + " calendar");
+            tryDate(k + 1, 0);
             return;
         }
         out.progress((round > 1 ? "Try " + round + " · " : "") + "Date " + SlotPage.text(date) + "…");
@@ -186,7 +223,18 @@ final class GoRun {
                 afterDate(0);
                 return;
             }
-            cell.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            // Not chosen: the day read again (the page may have drawn it anew) and clicked -
+            // only while the calendar still shows its month.
+            List<AccessibilityNodeInfo> now = Nodes.all(s);
+            Map<AccessibilityNodeInfo, int[]> again = SlotPage.dayCells(now);
+            int nowShown = SlotPage.shownMonth(now, again);
+            AccessibilityNodeInfo c2 = nowShown == want ? SlotPage.cell(again, date) : null;
+            if (c2 == null) {
+                note(SlotPage.text(date) + ": not chosen (the calendar " + (nowShown == want ? "lost the day" : "moved to " + SlotPage.monthText(nowShown)) + ")");
+                tryDate(k + 1, 0);
+                return;
+            }
+            c2.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             waitFor(this::dateTaken, 800, 40, ok2 -> {
                 if (ok2) {
                     log(SlotPage.text(date) + ": chosen by click");
@@ -199,8 +247,15 @@ final class GoRun {
         }));
     }
 
+    /** The last month read while waiting for the calendar to turn (-2: none yet). */
+    private int settleRead = -2;
+
+    /** The calendar shows another month, and the same one at two reads in a row (it finished turning). */
     private boolean monthMoved(int shown) {
-        return SlotPage.shownMonth(SlotPage.dayCells(Nodes.all(s))) != shown;
+        int now = SlotPage.shownMonth(Nodes.all(s));
+        boolean ok = now >= 0 && now != shown && now == settleRead;
+        settleRead = now;
+        return ok;
     }
 
     private boolean dateTaken() {
