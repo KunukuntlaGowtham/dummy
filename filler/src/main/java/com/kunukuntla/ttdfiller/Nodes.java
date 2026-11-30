@@ -156,12 +156,71 @@ final class Nodes {
         return null;
     }
 
+    /** Its whole box, also the part out of view (Chrome's unclipped place); else its bounds; null when it has none. */
+    static Rect fullRect(AccessibilityNodeInfo n) {
+        try {
+            android.os.Bundle e = n.getExtras();
+            String k = "AccessibilityNodeInfo.unclipped";
+            if (e != null && e.containsKey(k + "Top")) {
+                int top = e.getInt(k + "Top"), left = e.getInt(k + "Left");
+                int bottom = e.containsKey(k + "Bottom") ? e.getInt(k + "Bottom") : top + e.getInt(k + "Height", 0);
+                int right = e.containsKey(k + "Right") ? e.getInt(k + "Right") : left + e.getInt(k + "Width", 0);
+                if (right - left > 4 && bottom - top > 4) return new Rect(left, top, right, bottom);
+            }
+        } catch (RuntimeException ignored) {
+        }
+        Rect r = bounds(n);
+        return r.width() > 4 && r.height() > 4 ? r : null;
+    }
+
     /** Its real place is on the screen, clear of the status bar and the bottom edge. */
     static boolean onScreen(AccessibilityService s, Rect r) {
         if (r == null) return false;
         android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
         int y = r.centerY(), x = r.centerX();
         return y > Math.round(40 * dm.density) && y < dm.heightPixels - Math.round(30 * dm.density) && x > 0 && x < dm.widthPixels;
+    }
+
+    /**
+     * What is drawn over the app and takes taps there: overlays (our 📝 button and clock, other
+     * accessibility apps' buttons), the status / navigation bars, the keyboard. An overlay as big
+     * as half the screen is left out (that is a see-through layer that lets taps through).
+     */
+    static List<Rect> covers(AccessibilityService s) {
+        List<Rect> out = new ArrayList<>();
+        android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+        long screen = (long) dm.widthPixels * dm.heightPixels;
+        List<AccessibilityWindowInfo> all;
+        try {
+            all = s.getWindows();
+        } catch (RuntimeException e) {
+            return out;
+        }
+        for (AccessibilityWindowInfo w : all) {
+            int t = w.getType();
+            if (t != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && t != AccessibilityWindowInfo.TYPE_SYSTEM
+                    && t != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+            Rect r = new Rect();
+            w.getBoundsInScreen(r);
+            if (r.isEmpty() || (long) r.width() * r.height() > screen / 2) continue;
+            out.add(r);
+        }
+        return out;
+    }
+
+    /** A point in {@code r} that nothing in {@code covers} lies over (its middle when it can); null when none. */
+    static int[] clearPoint(Rect r, List<Rect> covers) {
+        float[] xs = {0.5f, 0.75f, 0.25f, 0.88f, 0.12f};
+        float[] ys = {0.5f, 0.3f, 0.7f};
+        for (float fy : ys) {
+            for (float fx : xs) {
+                int x = r.left + Math.round(r.width() * fx), y = r.top + Math.round(r.height() * fy);
+                boolean hit = false;
+                for (Rect c : covers) if (c.contains(x, y)) hit = true;
+                if (!hit) return new int[]{x, y};
+            }
+        }
+        return null;
     }
 
     static boolean tapAt(AccessibilityService s, int x, int y) {

@@ -492,10 +492,12 @@ final class GoRun {
     }
 
     private void tapIn(Rect r) {
-        int x = r.centerX(), y = r.centerY();
-        Rect avoid = FillService.instance == null ? null : FillService.instance.pillRect();
-        if (avoid != null && avoid.contains(x, y)) x = r.right - Math.max(10, r.width() / 8);
-        Nodes.tapAt(s, x, y);
+        List<Rect> covers = Nodes.covers(s);
+        Rect pill = FillService.instance == null ? null : FillService.instance.pillRect();
+        if (pill != null) covers.add(pill);
+        int[] p = Nodes.clearPoint(r, covers);
+        if (p == null) p = new int[]{r.centerX(), r.centerY()};
+        Nodes.tapAt(s, p[0], p[1]);
     }
 
     private static Rect rect(AccessibilityNodeInfo n) {

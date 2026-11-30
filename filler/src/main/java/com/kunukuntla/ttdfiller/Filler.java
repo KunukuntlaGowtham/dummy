@@ -479,7 +479,7 @@ final class Filler {
             }
             watchNew(st, st.openedAt + wait);
         } else if (way == TAP) {
-            tapBox(f, scrollTarget(st), room(st), info -> {
+            tapBox(st, f, info -> {
                 st.tapInfo = info;
                 st.openedAt = SystemClock.uptimeMillis();
                 watchNew(st, st.openedAt + wait);
@@ -692,26 +692,41 @@ final class Filler {
         }, 320);
     }
 
-    /**
-     * What to scroll to so the box's list has room below it: for Gender this pilgrim's last box
-     * (one scroll per pilgrim); for the longer ID proof list the next pilgrim's Gender box (the
-     * last pilgrim: Continue, or the first contact box).
-     */
+    /** What to scroll to when the box is out of view: its pilgrim's last box (Chrome centres it: the whole block comes into view, one scroll per pilgrim). */
     private AccessibilityNodeInfo scrollTarget(Step st) {
         if (st.pilgrim < 0 || form == null) return null;
         AccessibilityNodeInfo[] p = st.pilgrim < form.pilgrims.size() ? form.pilgrims.get(st.pilgrim) : null;
         if (p == null) return null;
-        AccessibilityNodeInfo own = p[Form.IDNUM] != null ? p[Form.IDNUM] : p[Form.PROOF];
-        if (st.slot != Form.PROOF) return own;
-        if (st.pilgrim + 1 < form.pilgrims.size()) {
-            AccessibilityNodeInfo[] q = form.pilgrims.get(st.pilgrim + 1);
-            if (q[Form.GENDER] != null) return q[Form.GENDER];
-            if (q[Form.AGE] != null) return q[Form.AGE];
-            if (q[Form.NAME] != null) return q[Form.NAME];
+        return p[Form.IDNUM] != null ? p[Form.IDNUM] : p[Form.PROOF];
+    }
+
+    /**
+     * What to scroll to so a box low on the screen moves up: the first box below it that isn't
+     * wholly on screen (Chrome scrolls such a box to the middle; one already in view isn't moved).
+     */
+    private AccessibilityNodeInfo lowTarget(Step st, AccessibilityNodeInfo box) {
+        if (form == null) return null;
+        List<AccessibilityNodeInfo> c = new ArrayList<>();
+        if (st.pilgrim >= 0 && st.pilgrim < form.pilgrims.size()) {
+            AccessibilityNodeInfo[] p = form.pilgrims.get(st.pilgrim);
+            for (int k = st.slot + 1; k < Form.SLOTS; k++) if (p[k] != null) c.add(p[k]);
+            if (st.pilgrim + 1 < form.pilgrims.size()) {
+                for (AccessibilityNodeInfo x : form.pilgrims.get(st.pilgrim + 1)) if (x != null) c.add(x);
+            }
         }
-        for (AccessibilityNodeInfo c : form.contact.values()) return c; // the first box under the pilgrims
-        if (form.continueButton != null) return form.continueButton;
-        return own;
+        c.addAll(form.contact.values());
+        if (form.continueButton != null) c.add(form.continueButton);
+        android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+        for (AccessibilityNodeInfo x : c) {
+            if (x.equals(box)) continue;
+            try {
+                x.refresh();
+            } catch (RuntimeException ignored) {
+            }
+            Rect r = Nodes.fullRect(x);
+            if (r != null && r.bottom > dm.heightPixels - Math.round(4 * dm.density)) return x;
+        }
+        return null;
     }
 
     /** The room (px) a box's list needs below it: 3 lines for Gender, more for the ID proofs. */
@@ -721,28 +736,38 @@ final class Filler {
     }
 
     /**
-     * A box tapped where it really is. Out of view: the page scrolled to {@code below} first (its
-     * pilgrim's last box, so the rest of the block comes into view with it), then to the box
-     * itself if that wasn't enough - each time looked at every 25 ms until it holds still.
+     * A list box tapped where it really is, placed first so its list opens in full on screen:
+     * <ul>
+     * <li>out of view: the page scrolled to its pilgrim's last box, then to the box itself if
+     * that wasn't enough;</li>
+     * <li>low on the screen (its list would open past the bottom and the page would scroll under
+     * the tap): the first box below it not wholly on screen scrolled to the middle;</li>
+     * <li>half hidden at the top edge: the box itself scrolled to the middle.</li>
+     * </ul>
+     * Each time looked at until it holds still.
      */
-    private void tapBox(AccessibilityNodeInfo n, AccessibilityNodeInfo below, int room, java.util.function.Consumer<String> then) {
+    private void tapBox(Step st, AccessibilityNodeInfo n, java.util.function.Consumer<String> then) {
         Rect r = rectOf(n);
         if (Nodes.onScreen(s, r)) {
             android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
             int bottom = dm.heightPixels - Math.round(30 * dm.density);
-            if (room <= 0 || r.bottom + room <= bottom || below == null || below.equals(n)) {
+            Rect full = Nodes.fullRect(n);
+            int room = room(st);
+            boolean low = room > 0 && (full != null ? full.bottom : r.bottom) + room > bottom;
+            boolean cut = !low && full != null && r.height() < full.height() - Math.round(4 * dm.density);
+            AccessibilityNodeInfo to = low ? lowTarget(st, n) : cut ? n : null;
+            if (to == null) {
                 then.accept(tapIn(r));
                 return;
             }
-            // On screen but low: its list would open past the bottom (and the page would scroll
-            // under the tap) - what is below brought up first, so the box moves up.
-            below.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+            to.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
             settle(n, SystemClock.uptimeMillis() + 450, null, r1 -> {
-                if (Nodes.onScreen(s, r1)) then.accept("moved up, " + tapIn(r1));
+                if (Nodes.onScreen(s, r1)) then.accept((low ? "moved up, " : "brought down, ") + tapIn(r1));
                 else then.accept("no place on screen " + (r1 == null ? Nodes.bounds(n).toShortString() : r1.toShortString()));
             });
             return;
         }
+        AccessibilityNodeInfo below = scrollTarget(st);
         AccessibilityNodeInfo first = below != null && !below.equals(n) ? below : n;
         first.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
         settle(n, SystemClock.uptimeMillis() + 450, null, r1 -> {
@@ -801,12 +826,16 @@ final class Filler {
         return Nodes.realRect(n);
     }
 
+    /** A real tap in it, on a spot nothing is drawn over (the 📝 button, the clock, other apps' buttons, the keyboard). */
     private String tapIn(Rect r) {
-        int x = r.centerX(), y = r.centerY();
-        Rect avoid = FillService.instance == null ? null : FillService.instance.pillRect();
-        if (avoid != null && avoid.contains(x, y)) x = r.right - Math.max(10, r.width() / 8);
-        Nodes.tapAt(s, x, y);
-        return "tapped " + x + "," + y + " of " + r.toShortString();
+        List<Rect> covers = Nodes.covers(s);
+        Rect pill = FillService.instance == null ? null : FillService.instance.pillRect();
+        if (pill != null) covers.add(pill);
+        int[] p = Nodes.clearPoint(r, covers);
+        boolean blocked = p == null;
+        if (blocked) p = new int[]{r.centerX(), r.centerY()};
+        Nodes.tapAt(s, p[0], p[1]);
+        return "tapped " + p[0] + "," + p[1] + (blocked ? " (covered)" : "") + " of " + r.toShortString();
     }
 
     // ---- report ----
