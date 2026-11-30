@@ -849,7 +849,13 @@ final class Filler {
         long total = SystemClock.uptimeMillis() - started;
         boolean ok = problems.isEmpty();
         StringBuilder r = new StringBuilder();
-        r.append(ok ? "✅ " : "⚠ ").append("Filled ").append(filledPeople).append(" of ").append(boxes)
+        if (!ok) {
+            // The boxes to fix first, short (a scan of the screen shows only the first words).
+            List<String> bad = new ArrayList<>();
+            for (Step st : plan) if (st.problem != null) bad.add(st.title.replace("Pilgrim ", "P"));
+            r.append("⚠ ✗ ").append(String.join(" · ", bad)).append('\n');
+        }
+        r.append(ok ? "✅ " : "").append("Filled ").append(filledPeople).append(" of ").append(boxes)
                 .append(" pilgrim").append(boxes == 1 ? "" : "s").append(" from ").append(booking.code())
                 .append(" in ").append(secs(total));
         for (String p : problems) r.append("\n✗ ").append(p);

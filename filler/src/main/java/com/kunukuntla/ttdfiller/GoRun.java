@@ -397,7 +397,7 @@ final class GoRun {
                 log(report);
                 if (!details.isEmpty()) log(details);
                 if (!ok || !report.contains("Pressed Continue")) {
-                    end(false, "⚠ Stopped at the pilgrim page:\n" + report);
+                    end(false, report + "\n⏹ Go stopped at the pilgrim page" + (ok ? " (Continue not pressed)" : ""));
                     return;
                 }
                 pay();
