@@ -170,11 +170,25 @@ public class MainActivity extends Activity {
 
         // 1) the filler on
         boolean on = serviceOn();
-        LinearLayout a = card(on ? 0xFFE8F5E9 : 0xFFFFEBEE);
-        a.addView(bold(on ? "✅ The filler is on" : "❌ The filler is off"));
+        if (on) A11yOff.settle(this);
+        boolean paying = !on && A11yOff.waiting(this);
+        LinearLayout a = card(on ? 0xFFE8F5E9 : paying ? 0xFFFFF8E1 : 0xFFFFEBEE);
+        a.addView(bold(on ? "✅ The filler is on" : paying ? "⏻ Turned off for paying" : "❌ The filler is off"));
         a.addView(text(on ? "📝 Fill shows on the TTD app. Drag it anywhere."
-                : "Turn on \"TTD Filler\" in Accessibility (Installed apps / Downloaded apps → TTD Filler → On).", 0xFF424242));
-        if (!on) {
+                : (paying ? "Paid? Turn it back on for the next booking. " : "")
+                + (paying && A11yOff.canAll(this) ? "One tap turns every accessibility app that was turned off back on."
+                : "Turn on \"TTD Filler\" in Accessibility (Installed apps / Downloaded apps → TTD Filler → On)."), 0xFF424242));
+        if (!on && paying && A11yOff.canAll(this)) {
+            Button back = button("⏻ Turn accessibility back on", 0xFF2E7D32);
+            back.setOnClickListener(v -> {
+                String err = A11yOff.restore(this);
+                toast(err.isEmpty() ? "✓ Accessibility apps back on" : err);
+                main.postDelayed(() -> {
+                    if (scroll != null) showMain();
+                }, 1500);
+            });
+            a.addView(back);
+        } else if (!on) {
             Button go = button("Open Accessibility settings", 0xFFC62828);
             go.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
             a.addView(go);
@@ -269,6 +283,9 @@ public class MainActivity extends Activity {
 
         // 3c) 💳 the card for the payment page, kept only on this phone
         box.addView(cardCard());
+
+        // 3d) ⏻ accessibility off for paying
+        box.addView(offCard());
 
         // 4) the last fill
         String last = prefs().getString("last_report", "");
@@ -428,6 +445,47 @@ public class MainActivity extends Activity {
         forget.setOnCheckedChangeListener((v, on) -> prefs().edit().putBoolean("card_forget", on).apply());
         c.addView(auto);
         c.addView(forget);
+        return c;
+    }
+
+    private LinearLayout offCard() {
+        boolean all = A11yOff.canAll(this);
+        LinearLayout c = card(0xFFECEFF1);
+        c.addView(bold("⏻ Accessibility off for paying"));
+        c.addView(text("TTD's payment page (and bank / UPI pages) block paying while an accessibility app is on. "
+                + "⏻ on the button (on the payment page) turns it off; or by itself once the card is filled.", 0xFF424242));
+        CheckBox auto = check("Turn accessibility off once the card is filled", prefs().getBoolean("a11y_off", true));
+        auto.setOnCheckedChangeListener((v, on) -> prefs().edit().putBoolean("a11y_off", on).apply());
+        c.addView(auto);
+        List<String> others = A11yOff.others(this);
+        if (all) {
+            c.addView(text("✅ Turns off EVERY accessibility app at once" + (others.isEmpty() ? "" : " (" + String.join(", ", others) + ")")
+                    + ", and back on with one tap here after paying.", 0xFF2E7D32));
+        } else {
+            c.addView(text("Only TTD Filler turns off by itself (Android allows an app to turn off only itself)."
+                    + (others.isEmpty() ? "" : "\n⚠ Also on now - turn these off before paying: " + String.join(", ", others)), 0xFF424242));
+            c.addView(text("To turn off every accessibility app with one tap (and back on after paying): connect this phone "
+                    + "to a computer once (USB debugging on) and run:", 0xFF424242));
+            TextView cmd = text(A11yOff.GRANT, 0xFF311B92);
+            cmd.setTypeface(Typeface.MONOSPACE);
+            cmd.setTextSize(12);
+            cmd.setTextIsSelectable(true);
+            c.addView(cmd);
+            LinearLayout row = new LinearLayout(this);
+            Button copy = small("📋 Copy command", 0xFF5E35B1);
+            copy.setOnClickListener(v -> {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("adb grant", A11yOff.GRANT));
+                toast("Command copied");
+            });
+            Button open = small("Accessibility settings", 0xFF757575);
+            open.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gap.leftMargin = dp(8);
+            row.addView(copy);
+            row.addView(open, gap);
+            c.addView(row);
+        }
         return c;
     }
 

@@ -62,6 +62,11 @@ public class FillService extends AccessibilityService {
     /** 🗑 on the button: shown while a card is kept; two taps delete it. */
     private Button binBtn;
     private long binArmedUntil;
+    /** ⏻ on the button: on the payment page (and a while after Go pressed Pay Now) - accessibility off for paying. */
+    private Button offBtn;
+    private long payAt = -1;
+    /** The page in front has a Pay Now / Pay / Proceed button (the review page, the payment page). */
+    private boolean onPayPage;
     private CardFill cardFill;
     private boolean onCardPage, cardDone;
     private int cardLooks, cardGone;
@@ -109,6 +114,7 @@ public class FillService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        A11yOff.settle(this); // on again after paying
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         buildPill();
         NetTime.checkIfDue();
@@ -180,7 +186,10 @@ public class FillService extends AccessibilityService {
             boxes = lastForm.pilgrims.size();
             cardPage = lastForm.isCardPage();
         }
-        if (!busy) onCardPage = cardPage;
+        if (!busy) {
+            onCardPage = cardPage;
+            onPayPage = lastForm != null && (ttd || BROWSERS.contains(front)) && lastForm.proceedButton != null;
+        }
         setPillShown(ttd || boxes > 0 || cardPage || busy || picker != null);
         updateBin();
         if (busy) return;
@@ -295,6 +304,11 @@ public class FillService extends AccessibilityService {
             updateBin();
             showInfo();
             h.postDelayed(FillService.this::showInfo, 20_100);
+            // Payment pages refuse to pay while an accessibility app is on: off, once the card is in.
+            if (ok && prefs().getBoolean("a11y_off", true)) {
+                prefs().edit().putString("last_report", r + "\n⏻ Accessibility turned off for paying").apply();
+                h.postDelayed(this::turnOffNow, 700);
+            }
         });
         fillBtn.setText("⏹ Stop");
         say("💳 Filling the card…", 0xFFFFE082);
@@ -306,6 +320,18 @@ public class FillService extends AccessibilityService {
         if (binBtn == null) return;
         int want = Card.has(this) ? View.VISIBLE : View.GONE;
         if (binBtn.getVisibility() != want) binBtn.setVisibility(want);
+        boolean paying = onCardPage || onPayPage || payAt >= 0 && SystemClock.uptimeMillis() - payAt < 15 * 60_000;
+        int off = paying ? View.VISIBLE : View.GONE;
+        if (offBtn != null && offBtn.getVisibility() != off) offBtn.setVisibility(off);
+    }
+
+    /** ⏻: accessibility off now, for paying (every accessibility app when it may, else TTD Filler). */
+    private void turnOffNow() {
+        if (go != null) go.cancel();
+        if (filler != null) filler.cancel();
+        if (cardRunning()) cardFill.cancel();
+        String msg = A11yOff.turnOff(this);
+        android.widget.Toast.makeText(getApplicationContext(), "⏻ " + msg, android.widget.Toast.LENGTH_LONG).show();
     }
 
     /** 🗑: a first tap asks, a second one within 3 s deletes the card from this phone. */
@@ -390,6 +416,8 @@ public class FillService extends AccessibilityService {
                         .putLong("last_report_at", System.currentTimeMillis()).apply();
                 goBtn.setText("▶ Go");
                 fillBtn.setText("📝 Fill");
+                if (ok && r.contains("Pressed Pay Now")) payAt = SystemClock.uptimeMillis();
+                updateBin();
                 showInfo();
                 h.postDelayed(FillService.this::showInfo, 20_100);
             }
@@ -416,6 +444,7 @@ public class FillService extends AccessibilityService {
         goBtn = chip("▶ Go", 0xFF2E7D32);
         Button pick = chip("👥", 0xFF5E35B1);
         binBtn = chip("🗑", 0xFFC62828);
+        offBtn = chip("⏻", 0xFF455A64);
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         gap.leftMargin = dp(6);
         LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
@@ -426,6 +455,9 @@ public class FillService extends AccessibilityService {
         LinearLayout.LayoutParams gap3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         gap3.leftMargin = dp(6);
         row.addView(binBtn, gap3);
+        LinearLayout.LayoutParams gap4 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        gap4.leftMargin = dp(6);
+        row.addView(offBtn, gap4);
         pill.addView(row);
 
         info = new TextView(this);
@@ -448,6 +480,7 @@ public class FillService extends AccessibilityService {
         dragger(goBtn, this::goTapped);
         dragger(pick, this::openPicker);
         dragger(binBtn, this::binTapped);
+        dragger(offBtn, this::turnOffNow);
         updateBin();
         dragger(info, () -> {
             // A tap on the words: the last report in full for a while.
