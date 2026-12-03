@@ -194,6 +194,17 @@ public class PreviewShots {
         phone(app, true);
         app.getSharedPreferences("settings", 0).edit().putBoolean("show_intro", true).putInt("open_tab", 0).commit();
         Activity a = open();
+        android.view.ViewGroup content = a.findViewById(android.R.id.content);
+        System.out.println("INTRO-DIAG children=" + content.getChildCount() + " durationScale="
+                + android.animation.ValueAnimator.getDurationScale());
+        for (int i = 0; i < content.getChildCount(); i++) {
+            View c = content.getChildAt(i);
+            System.out.println("INTRO-DIAG child " + i + " " + c.getClass().getSimpleName() + " alpha=" + c.getAlpha()
+                    + " vis=" + c.getVisibility() + " size=" + c.getWidth() + "x" + c.getHeight());
+        }
+        android.graphics.drawable.Drawable art = a.getDrawable(R.drawable.gowtham_art);
+        System.out.println("INTRO-DIAG art=" + (art == null ? "null" : art.getIntrinsicWidth() + "x" + art.getIntrinsicHeight()));
+        shot(a.getWindow().getDecorView(), W, H, "i-intro-0");
         int at = 0;
         for (int ms : new int[] {400, 1000, 1700, 2900}) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms - at));
