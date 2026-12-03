@@ -1253,7 +1253,7 @@ public class MainActivity extends Activity {
                 "every box clicked at once, then the same finish"));
         buttons.addView(buttonHelp(0xE65100, "✖", "Clear", "any page",
                 "closes the pop-ups on the screen now",
-                "Auto-clear on / off (thick green ring = on): every new pop-up closed by itself"));
+                "Auto-clear on / off (solid gold = on): every new pop-up closed by itself"));
         buttons.addView(buttonHelp(0x1565C0, "📅", "Book", "page 2",
                 "a form: the four dropdowns (State, Location, Name, Type - empty = as the page has it; ▾ choices lists the page's own options), the date (calendar) and the slot - Save fills the page",
                 null));
@@ -1261,7 +1261,7 @@ public class MainActivity extends Activity {
                 "FULLY AUTOMATIC from the page you're on - page 1: Continue, page 2: fills it, page 3: Tick (missed rows: back, delete, forward), page 4: Confirm. While it runs (■ Stop): tap to stop; do a step by hand, tap ▶ Go to go on",
                 "the same form as 📅 Book"));
         buttons.addView(buttonHelp(0x37474F, "🤖", "Auto", "any page",
-                "Auto on: reaching page 3 starts Tick by itself - the same automatic trip as a long-pressed Tick (rows not added: back, delete, forward), then Continue → Confirm. Off: nothing starts by itself",
+                "Auto on (solid gold): reaching page 3 starts Tick by itself - the same automatic trip as a long-pressed Tick (rows not added: back, delete, forward), then Continue → Confirm. Off: nothing starts by itself",
                 "\"this page is page 1\" (locked) - pages 2, 3, 4 follow in order, and Back never goes past page 1"));
         buttons.addView(buttonHelp(0x455A64, "📋", "Report", "any page",
                 "the last run's result; tap again to close. The full reports are in this app's 📋 Report tab",
@@ -1270,7 +1270,7 @@ public class MainActivity extends Activity {
                 "MANUAL (on page 1) - deletes the people the last Tick couldn't add (the red ❌ box; test mode: its numbers), nothing else pressed",
                 "AUTOMATIC (any page) - back to page 1, delete them, forward to page 4 by itself"));
         buttons.addView(buttonHelp(0x5D4037, "👁", "Watch", "page 3",
-                "on / off. On: as you tick by hand on page 3, the red ❌ box shows the rows not ticked yet - numbered as Tick numbers them, as after each delete (3, 7, 11 → 3, 6, 9). Then 🗑 on page 1 deletes exactly them",
+                "on / off (solid gold = on). On: as you tick by hand on page 3, the red ❌ box shows the rows not ticked yet - numbered as Tick numbers them, as after each delete (3, 7, 11 → 3, 6, 9). Then 🗑 on page 1 deletes exactly them",
                 null));
         h.addView(card("🔘 The round buttons", 0xFF2E7D32, buttons));
 
