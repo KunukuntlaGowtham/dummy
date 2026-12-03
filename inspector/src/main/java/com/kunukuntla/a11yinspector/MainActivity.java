@@ -793,7 +793,9 @@ public class MainActivity extends Activity {
         s.addView(ui.group("🧪 Test mode", testMode(sp)));
         s.addView(ui.group("✨ App",
                 ui.switchRow(sp, "show_intro", true, "✨", 0xFFB81C, "Intro animation",
-                        "The gold opening when the app starts - a tap skips it")));
+                        "Dawn over the seven hills when the app starts - a tap skips it"),
+                ui.switchRow(sp, "intro_bell", true, "🔔", 0xFFB81C, "Intro bell",
+                        "A soft temple bell as the sun rises - never when the phone is silent, on vibrate or Do Not Disturb")));
         s.addView(ui.group("📱 Phone setup", phoneSetup()));
         s.addView(ui.group("⬆ Updates", updates()));
         s.addView(ui.group("👤 Account", account()));
