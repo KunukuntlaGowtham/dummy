@@ -98,6 +98,11 @@ final class Auth {
         return prefs(c).getString("email", "");
     }
 
+    /** When the account was last checked with Supabase (ms since 1970), 0 = never. */
+    static long verifiedAt(Context c) {
+        return prefs(c).getLong("verified_at", 0);
+    }
+
     static void signIn(Context c, String email, String password, Consumer<Result> done) {
         JSONObject body = new JSONObject();
         try {

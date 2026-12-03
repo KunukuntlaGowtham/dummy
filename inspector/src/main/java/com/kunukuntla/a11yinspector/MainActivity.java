@@ -38,10 +38,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The app's own screen: a header saying whether the round buttons are on (and a newer build, or
- * the admin's stop), then three tabs - 📋 Report (the last run's report, to share), ⚙ Settings
- * (grouped cards of switches and choices) and ❓ Help (the flows, step by step). Light or dark,
- * as the phone is set.
+ * The app's own screen: a header saying whether the round buttons are on, whether the phone is
+ * ready to book (and a newer build, or the admin's stop), then four tabs - ✅ Ready (what can
+ * make a booking fail on this phone, with a button to fix each), 📋 Report (the last run's
+ * report, to share), ⚙ Settings (grouped cards of switches and choices) and ❓ Help (the flows,
+ * step by step). Light or dark, as the phone is set.
  */
 public class MainActivity extends Activity {
 
@@ -53,6 +54,27 @@ public class MainActivity extends Activity {
     private TextView ledgerText;
     /** The header, padded under the status bar once its height is known. */
     private LinearLayout header;
+    /** The tabs at the top (the ✅ chip opens the first). */
+    private final List<TextView> tabViews = new ArrayList<>();
+    /** ✅ Ready: its lines, the header's chip, the "checked at" line, what was drawn last. */
+    private LinearLayout readyBox;
+    private TextView readyChip;
+    private TextView readyTime;
+    private TextView updateChip;
+    private String readyKey = "";
+    /** When this screen opened (the service may still be connecting for a moment). */
+    private long openedAt;
+    /** The newest build: 0 = still looking, -1 = couldn't tell. */
+    private int latestBuild;
+    private final android.os.Handler tick = new android.os.Handler(android.os.Looper.getMainLooper());
+    /** While the screen is open: looked at again every 3 s (redrawn only when something changed). */
+    private final Runnable readyLoop = new Runnable() {
+        @Override
+        public void run() {
+            renderReady(false);
+            tick.postDelayed(this, 3000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,6 +89,7 @@ public class MainActivity extends Activity {
             return;
         }
         Auth.refreshIfNeeded(this);
+        openedAt = android.os.SystemClock.uptimeMillis();
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -74,8 +97,8 @@ public class MainActivity extends Activity {
         header = header();
         page.addView(header);
 
-        // The three tabs, one shown at a time (the last one opened comes back).
-        View[] panes = {reportTab(), settingsTab(), helpTab()};
+        // The four tabs, one shown at a time (the last one opened comes back; ✅ Ready the first time).
+        View[] panes = {readyTab(), reportTab(), settingsTab(), helpTab()};
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         for (View v : panes) {
@@ -83,12 +106,12 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT));
         }
         SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
-        String[] names = {"📋 Report", "⚙ Settings", "❓ Help"};
-        LinearLayout tabs = headerTabs(names, sp.getInt("tab", 0), k -> {
-            sp.edit().putInt("tab", k).apply();
+        String[] names = {"✅ Ready", "📋 Report", "⚙ Settings", "❓ Help"};
+        LinearLayout tabs = headerTabs(names, sp.getInt("open_tab", 0), k -> {
+            sp.edit().putInt("open_tab", k).apply();
             for (int i = 0; i < panes.length; i++) panes[i].setVisibility(i == k ? View.VISIBLE : View.GONE);
         });
-        int open = Math.max(0, Math.min(panes.length - 1, sp.getInt("tab", 0)));
+        int open = Math.max(0, Math.min(panes.length - 1, sp.getInt("open_tab", 0)));
         for (int i = 0; i < panes.length; i++) panes[i].setVisibility(i == open ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -97,6 +120,13 @@ public class MainActivity extends Activity {
         page.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         insets(page, header, ui.dp(14));
         setContentView(page);
+        renderReady(true);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        tick.removeCallbacks(readyLoop);
     }
 
     @Override
@@ -118,6 +148,10 @@ public class MainActivity extends Activity {
         reportHead.setText(reportTitle(text));
         report.setText(text.isEmpty() ? "No report yet.\n\nRun 🔍 Scan, ☑ Tick, ⚡ or ▶ Go on the TTD app - its report comes here."
                 : reportBody(text));
+        // ✅ Ready looked at again (you may have just fixed something in Settings), then every 3 s.
+        renderReady(false);
+        tick.removeCallbacks(readyLoop);
+        tick.postDelayed(readyLoop, 3000);
     }
 
     // ---- the window: drawn under the status and navigation bars (Android 15 does it anyway) --
@@ -211,15 +245,26 @@ public class MainActivity extends Activity {
         status.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
         status.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         chips.addView(status);
-        TextView update = ui.chip("", 0xFFFF9500, Color.WHITE);
-        update.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        update.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
-        update.setVisibility(View.GONE);
-        update.setOnClickListener(v -> Updater.install(this, m -> Toast.makeText(this, m, Toast.LENGTH_LONG).show()));
+        // ✅ Ready to book, or how many things to fix: tap to see them.
+        readyChip = ui.chip("", 0x33FFFFFF, Color.WHITE);
+        readyChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        readyChip.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
+        readyChip.setOnClickListener(v -> {
+            if (!tabViews.isEmpty()) tabViews.get(0).performClick();
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.leftMargin = ui.dp(8);
+        chips.addView(readyChip, rlp);
+        updateChip = ui.chip("", 0xFFFF9500, Color.WHITE);
+        updateChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        updateChip.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
+        updateChip.setVisibility(View.GONE);
+        updateChip.setOnClickListener(v -> Updater.install(this, m -> Toast.makeText(this, m, Toast.LENGTH_LONG).show()));
         LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         ulp.leftMargin = ui.dp(8);
-        chips.addView(update, ulp);
+        chips.addView(updateChip, ulp);
         HorizontalScrollView chipsWide = new HorizontalScrollView(this);
         chipsWide.setHorizontalScrollBarEnabled(false);
         chipsWide.addView(chips);
@@ -228,12 +273,7 @@ public class MainActivity extends Activity {
         clp.topMargin = ui.dp(14);
         head.addView(chipsWide, clp);
         // ⬆ A newer build of this app is out: tap to update (checked each time the app opens).
-        Updater.latest(n -> {
-            if (n > Updater.current()) {
-                update.setText("⬆ Build " + n + " ready · tap to update");
-                update.setVisibility(View.VISIBLE);
-            }
-        });
+        lookForBuild();
 
         // The admin stopped this phone: said at the top, in red.
         if (License.stopped(this)) {
@@ -248,12 +288,40 @@ public class MainActivity extends Activity {
         return head;
     }
 
+    /** The newest build's number: the header's ⬆ chip, and ✅ Ready's build line. */
+    private void lookForBuild() {
+        latestBuild = 0;
+        Updater.latest(n -> {
+            latestBuild = n > 0 ? n : -1;
+            if (n > Updater.current() && updateChip != null) {
+                updateChip.setText("⬆ Build " + n + " ready · tap to update");
+                updateChip.setVisibility(View.VISIBLE);
+            }
+            renderReady(false);
+        });
+    }
+
+    /** The tabs' text size (sp): 14, or smaller when the longest name wouldn't fit (a narrow phone, big text). */
+    private float tabTextSize(String[] names) {
+        android.text.TextPaint paint = new android.text.TextPaint();
+        paint.setTypeface(Typeface.DEFAULT_BOLD);
+        paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14, getResources().getDisplayMetrics()));
+        float widest = 0;
+        for (String n : names) widest = Math.max(widest, paint.measureText(n));
+        // The header's sides (20 dp each), the bar's (3 dp each), each tab's (4 dp each) and a little to spare.
+        float each = (getResources().getDisplayMetrics().widthPixels - ui.dp(46)) / (float) names.length - ui.dp(10);
+        float scale = widest <= 0 ? 1f : Math.min(1f, each / widest);
+        return Math.max(10f, 14f * scale);
+    }
+
     /** The tabs as one segmented bar on the header's wash; {@code pick} gets the tab tapped. */
     private LinearLayout headerTabs(String[] names, int chosen, java.util.function.IntConsumer pick) {
         LinearLayout seg = new LinearLayout(this);
         seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
         seg.setBackground(ui.round(0x29FFFFFF, 14));
-        List<TextView> parts = new ArrayList<>();
+        float size = tabTextSize(names);
+        List<TextView> parts = tabViews;
+        parts.clear();
         int[] at = {Math.max(0, Math.min(names.length - 1, chosen))};
         Runnable paint = () -> {
             for (int i = 0; i < parts.size(); i++) {
@@ -266,7 +334,7 @@ public class MainActivity extends Activity {
         };
         for (int i = 0; i < names.length; i++) {
             int k = i;
-            TextView p = ui.text(names[i], 14, Color.WHITE, true);
+            TextView p = ui.text(names[i], size, Color.WHITE, true);
             p.setGravity(Gravity.CENTER);
             p.setSingleLine(true);
             p.setPadding(ui.dp(4), ui.dp(9), ui.dp(4), ui.dp(9));
@@ -280,6 +348,158 @@ public class MainActivity extends Activity {
         }
         paint.run();
         return seg;
+    }
+
+    // ---- ✅ Ready: what can make a booking fail on this phone --------------------------------
+
+    private View readyTab() {
+        readyBox = new LinearLayout(this);
+        readyBox.setOrientation(LinearLayout.VERTICAL);
+        readyBox.setPadding(0, ui.dp(4), 0, ui.dp(32));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(readyBox);
+        return scroll;
+    }
+
+    /** What ✅ Ready's buttons need from this screen. */
+    private final ReadyCheck.Host readyHost = new ReadyCheck.Host() {
+        @Override
+        public void pickDate() {
+            MainActivity.this.pickDate(getSharedPreferences("settings", MODE_PRIVATE), () -> {
+                if (refreshDate != null) refreshDate.run();
+                renderReady(true);
+            });
+        }
+
+        @Override
+        public void update() {
+            Updater.install(MainActivity.this, m -> Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show());
+        }
+
+        @Override
+        public void checkBuildAgain() {
+            lookForBuild();
+            renderReady(false);
+        }
+
+        @Override
+        public void settingChanged() {
+            // Drawn again everywhere (⚙ Settings' switches show the change too); ✅ Ready stays open.
+            runOnUiThread(MainActivity.this::recreate);
+        }
+
+        @Override
+        public void recheck() {
+            runOnUiThread(() -> renderReady(true));
+        }
+    };
+
+    /** Every check again: the header's chip and the time always; the lines only when something changed. */
+    private void renderReady(boolean force) {
+        if (readyBox == null || isFinishing()) return;
+        List<ReadyCheck.Item> items;
+        try {
+            items = ReadyCheck.run(this, readyHost, latestBuild, openedAt);
+        } catch (RuntimeException e) {
+            items = new ArrayList<>();
+            items.add(new ReadyCheck.Item(ReadyCheck.WARN, "⚠", "Couldn't check everything", String.valueOf(e), null, null));
+        }
+        int bad = ReadyCheck.count(items, ReadyCheck.BAD), warn = ReadyCheck.count(items, ReadyCheck.WARN);
+        if (readyChip != null) {
+            readyChip.setText(ReadyCheck.chip(bad, warn));
+            readyChip.setBackground(ui.round(bad > 0 ? 0x80FF3B30 : warn > 0 ? 0x80FF9500 : 0x5534C759, 16));
+            readyChip.setContentDescription("Ready check: " + ReadyCheck.summary(bad, warn) + ". Tap to see it");
+        }
+        StringBuilder key = new StringBuilder();
+        for (ReadyCheck.Item i : items) key.append(i.key()).append('\n');
+        if (force || !key.toString().equals(readyKey)) {
+            readyKey = key.toString();
+            readyBox.removeAllViews();
+            readyBox.addView(readySummary(bad, warn));
+            readySection("To fix first", items, ReadyCheck.BAD);
+            readySection("Worth checking", items, ReadyCheck.WARN);
+            readySection("All good", items, ReadyCheck.OK);
+            readySection("Good to know", items, ReadyCheck.INFO);
+            readyBox.addView(ui.footnote("Open this about 10 minutes before booking. Nothing changes by itself: "
+                    + "each button opens the place to fix it. Looked at again every few seconds."));
+        }
+        if (readyTime != null) {
+            String at = new java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.ENGLISH)
+                    .format(new java.util.Date(NetTime.now()));
+            readyTime.setText("Checked " + at + (NetTime.synced() ? " · internet time" : ""));
+        }
+    }
+
+    /** The big card at the top: ✓ Ready to book, or how many to fix - and Check again. */
+    private View readySummary(int bad, int warn) {
+        int colour = bad > 0 ? ui.red : warn > 0 ? ui.orange : ui.green;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(14));
+        GradientDrawable g = ui.round(ui.card, 18);
+        g.setStroke(ui.dp(1.5f), colour);
+        card.setBackground(g);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView mark = ui.text(bad > 0 ? "✗" : warn > 0 ? "!" : "✓", 24, Color.WHITE, true);
+        mark.setGravity(Gravity.CENTER);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(colour);
+        mark.setBackground(dot);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48));
+        mlp.rightMargin = ui.dp(14);
+        top.addView(mark, mlp);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(ui.text(ReadyCheck.summary(bad, warn), 21, ui.text, true));
+        readyTime = ui.text("", 13.5f, ui.text2, false);
+        words.addView(readyTime);
+        top.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        card.addView(top);
+        TextView again = ui.tonal("↻  Check again");
+        again.setOnClickListener(v -> {
+            NetTime.checkIfDue();
+            renderReady(true);
+            Toast.makeText(this, "Checked again", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = ui.dp(14);
+        card.addView(again, alp);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), 0);
+        wrap.addView(card, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
+    }
+
+    /** One kind of line (to fix, to check, good, to know) as a titled card; nothing when there are none. */
+    private void readySection(String title, List<ReadyCheck.Item> items, int level) {
+        List<View> rows = new ArrayList<>();
+        for (ReadyCheck.Item i : items) if (i.level == level) rows.add(readyRow(i));
+        if (rows.isEmpty()) return;
+        readyBox.addView(ui.group(title + (level == ReadyCheck.OK ? " · " + rows.size() : ""), rows.toArray(new View[0])));
+    }
+
+    /** A line: its icon on the colour of how it stands, what it is, and its fix button (or ✓ / ! / ✗). */
+    private View readyRow(ReadyCheck.Item i) {
+        int colour = i.level == ReadyCheck.BAD ? 0xFF3B30 : i.level == ReadyCheck.WARN ? 0xFF9500
+                : i.level == ReadyCheck.OK ? 0x34C759 : 0x8E8E93;
+        View end = null;
+        if (i.fix != null) {
+            TextView b = ui.tonal(i.fixLabel);
+            b.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
+            b.setOnClickListener(v -> i.fix.run());
+            end = b;
+        } else if (i.level != ReadyCheck.INFO) {
+            int mc = i.level == ReadyCheck.BAD ? ui.red : i.level == ReadyCheck.WARN ? ui.orange : ui.green;
+            end = ui.text(i.level == ReadyCheck.BAD ? "✗" : i.level == ReadyCheck.WARN ? "!" : "✓", 17, mc, true);
+        }
+        LinearLayout r = ui.row(i.icon, colour, i.title, i.detail, end, null);
+        r.setContentDescription((i.level == ReadyCheck.BAD ? "To fix: " : i.level == ReadyCheck.WARN ? "To check: "
+                : i.level == ReadyCheck.OK ? "Good: " : "") + i.title + ". " + i.detail);
+        return r;
     }
 
     // ---- 📋 Report ------------------------------------------------------------------------
@@ -592,17 +812,7 @@ public class MainActivity extends Activity {
         };
         refreshDate = showDate; // shown afresh when you come back (📅 Book may have changed it)
         showDate.run();
-        LinearLayout dateRow = ui.row("📅", 0x1565C0, "Date", null, end, v -> {
-            java.util.Calendar c = java.util.Calendar.getInstance();
-            Booker.Plan p = new Booker.Plan();
-            if (Booker.parseDate(sp.getString("book_date", ""), p)) c.set(p.year, p.month - 1, p.day);
-            android.app.DatePickerDialog dlg = new android.app.DatePickerDialog(this, (view, y, m, d) -> {
-                sp.edit().putString("book_date", d + "/" + (m + 1) + "/" + y).apply();
-                showDate.run();
-            }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH));
-            dlg.getDatePicker().setMinDate(System.currentTimeMillis() - 1000);
-            dlg.show();
-        });
+        LinearLayout dateRow = ui.row("📅", 0x1565C0, "Date", null, end, v -> pickDate(sp, showDate));
         clear.setOnClickListener(v -> {
             sp.edit().putString("book_date", "").apply();
             showDate.run();
@@ -615,6 +825,19 @@ public class MainActivity extends Activity {
         box.addView(ui.footnote("With 🤖 on, one press of ▶ Go fills page 2 (the four dropdowns, the date, the checkbox and the slot), then Continue. "
                 + "Choose them from the page's own lists with 📅 Book on page 2."));
         return box;
+    }
+
+    /** ▶ Go's date, picked on a calendar (no typing) - from ⚙ Settings or ✅ Ready; {@code then} once saved. */
+    private void pickDate(SharedPreferences sp, Runnable then) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        Booker.Plan p = new Booker.Plan();
+        if (Booker.parseDate(sp.getString("book_date", ""), p)) c.set(p.year, p.month - 1, p.day);
+        android.app.DatePickerDialog dlg = new android.app.DatePickerDialog(this, (view, y, m, d) -> {
+            sp.edit().putString("book_date", d + "/" + (m + 1) + "/" + y).apply();
+            then.run();
+        }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH));
+        dlg.getDatePicker().setMinDate(System.currentTimeMillis() - 1000);
+        dlg.show();
     }
 
     /** "SEVA STATE / Andhra Pradesh": a small name over its value. */
