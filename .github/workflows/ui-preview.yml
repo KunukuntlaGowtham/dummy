@@ -1,0 +1,61 @@
+name: UI preview (screenshots)
+
+# Draws the Gowtham app's screens and its round buttons to PNG files (Robolectric, no phone) and
+# attaches them to the temporary "ui-preview" pre-release, to check the look before a real build.
+on:
+  push:
+    branches: ["ccr-4452863c-nezr1u"]
+    paths: ["inspector/**", "tools/ui-preview/**", ".github/workflows/ui-preview.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ui-preview
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Add the screenshot test (this run only)
+        run: |
+          mkdir -p inspector/src/test/java/com/kunukuntla/a11yinspector
+          cp tools/ui-preview/PreviewShots.java inspector/src/test/java/com/kunukuntla/a11yinspector/
+          cat >> inspector/build.gradle.kts <<'KTS'
+
+          android { testOptions { unitTests { isIncludeAndroidResources = true } } }
+          dependencies { testImplementation("org.robolectric:robolectric:4.14.1") }
+          tasks.withType<Test>().configureEach {
+              systemProperty("shots.dir", rootProject.file("shots").absolutePath)
+              maxHeapSize = "3g"
+          }
+          KTS
+
+      - name: Draw the screens
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :inspector:testDebugUnitTest --tests '*PreviewShots*'
+          mkdir -p shots && cd shots && for f in *.png; do mv "$f" "r${{ github.run_number }}-$f"; done; ls -l
+
+      - name: Attach the pictures to the ui-preview pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ui-preview
+          target_commitish: ${{ github.sha }}
+          name: UI preview (temporary screenshots)
+          body: Screenshots of the Gowtham app drawn on GitHub (no phone), to check the look. Safe to delete.
+          prerelease: true
+          make_latest: "false"
+          files: shots/*.png
+          overwrite_files: true
