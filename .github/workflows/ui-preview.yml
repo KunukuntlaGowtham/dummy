@@ -39,6 +39,11 @@ jobs:
           tasks.withType<Test>().configureEach {
               systemProperty("shots.dir", rootProject.file("shots").absolutePath)
               maxHeapSize = "3g"
+              testLogging {
+                  events("failed")
+                  showStackTraces = true
+                  exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+              }
           }
           KTS
 
