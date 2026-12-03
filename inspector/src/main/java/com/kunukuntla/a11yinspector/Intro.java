@@ -121,6 +121,10 @@ final class Intro {
         column.addView(chant);
         overlay.addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        // The picture flies out of its column to the header: nothing on the way may cut it off.
+        column.setClipChildren(false);
+        column.setClipToPadding(false);
+        overlay.setClipChildren(false);
 
         a.addContentView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
