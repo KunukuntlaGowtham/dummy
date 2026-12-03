@@ -61,6 +61,15 @@ public class ReadyCheckTest {
     }
 
     @Test
+    public void timeZones() {
+        assertEquals("GMT+05:30", ReadyCheck.zoneText(ReadyCheck.IST_MS));
+        assertEquals("GMT+04:00", ReadyCheck.zoneText(4 * 3_600_000));
+        assertEquals("GMT-05:00", ReadyCheck.zoneText(-5 * 3_600_000));
+        assertEquals("GMT+00:00", ReadyCheck.zoneText(0));
+        assertEquals(19_800_000, ReadyCheck.IST_MS);
+    }
+
+    @Test
     public void buttonsTheAdminTurnedOff() {
         String[] keys = {"tick", "delete"};
         String[] icons = {"☑", "🗑"};
