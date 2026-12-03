@@ -101,6 +101,12 @@ final class Ui {
         return new RippleDrawable(ColorStateList.valueOf(ripple), round(colour, radiusDp), round(Color.WHITE, radiusDp));
     }
 
+    /** Only a ripple when pressed, nothing drawn at rest (a row inside a rounded card keeps the card's corners). */
+    Drawable rippleOnly() {
+        int ripple = dark ? 0x33FFFFFF : 0x1F000000;
+        return new RippleDrawable(ColorStateList.valueOf(ripple), null, new android.graphics.drawable.ColorDrawable(Color.WHITE));
+    }
+
     // ---- cards and sections --------------------------------------------------------------
 
     /** A section: a small grey title over a rounded card holding {@code rows} (thin lines between them). */
@@ -205,7 +211,7 @@ final class Ui {
             r.addView(end, elp);
         }
         if (onTap != null) {
-            r.setBackground(pressable(card, 0));
+            r.setBackground(rippleOnly());
             r.setOnClickListener(onTap);
         }
         return r;
@@ -221,15 +227,28 @@ final class Ui {
         return text(s, 15, text2, false);
     }
 
-    /** An iOS-like switch in the accent colour. */
+    /**
+     * An iOS-like switch: a solid rounded track (the accent when on, grey when off) and a white
+     * knob - not Android's see-through track, which looks off even when on.
+     */
     Switch toggle(boolean on) {
         Switch s = new Switch(c);
-        s.setChecked(on);
         s.setShowText(false);
         int[][] states = {{android.R.attr.state_checked}, {}};
-        s.setThumbTintList(new ColorStateList(states, new int[] {Color.WHITE, dark ? 0xFFE5E5EA : Color.WHITE}));
-        s.setTrackTintList(new ColorStateList(states, new int[] {accent, dark ? 0xFF39393D : 0xFFC7C7CC}));
-        s.setTrackTintMode(android.graphics.PorterDuff.Mode.SRC_IN);
+        GradientDrawable track = new GradientDrawable();
+        track.setCornerRadius(dp(14));
+        track.setColor(new ColorStateList(states, new int[] {accent, dark ? 0xFF39393D : 0xFFE3E3E8}));
+        track.setSize(dp(48), dp(28));
+        GradientDrawable knob = new GradientDrawable();
+        knob.setShape(GradientDrawable.OVAL);
+        knob.setColor(Color.WHITE);
+        knob.setStroke(Math.max(1, dp(0.5f)), 0x26000000);
+        knob.setSize(dp(24), dp(24));
+        s.setTrackDrawable(track);
+        s.setThumbDrawable(new android.graphics.drawable.InsetDrawable(knob, dp(2)));
+        s.setThumbTintList(null);
+        s.setTrackTintList(null);
+        s.setChecked(on);
         return s;
     }
 
@@ -298,7 +317,7 @@ final class Ui {
             ticks.add(tick);
             LinearLayout r = row(null, 0, names[i], null, tick, null);
             r.setMinimumHeight(dp(46));
-            r.setBackground(pressable(card, 0));
+            r.setBackground(rippleOnly());
             r.setOnClickListener(v -> {
                 at[0] = k;
                 for (int j = 0; j < ticks.size(); j++) ticks.get(j).setVisibility(j == at[0] ? View.VISIBLE : View.INVISIBLE);
