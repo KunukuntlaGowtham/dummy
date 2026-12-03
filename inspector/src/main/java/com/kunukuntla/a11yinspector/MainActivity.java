@@ -54,6 +54,8 @@ public class MainActivity extends Activity {
     private TextView ledgerText;
     /** The header, padded under the status bar once its height is known. */
     private LinearLayout header;
+    /** The round picture at the top (the header's, or the sign-in screen's): where the intro's picture lands. */
+    private View badgeView;
     /** The tabs in the bottom bar (the header's ready chip opens the first). */
     private final List<View> tabViews = new ArrayList<>();
     /** ✅ Ready: its lines, the header's chip, the "checked at" line, what was drawn last. */
@@ -89,7 +91,7 @@ public class MainActivity extends Activity {
         // Signed out (or no valid licence): only the sign-in screen.
         if (!Auth.signedIn(this)) {
             setContentView(signInPage());
-            if (intro) Intro.play(this, ui);
+            if (intro) Intro.play(this, ui, badgeView);
             return;
         }
         Auth.refreshIfNeeded(this);
@@ -130,7 +132,7 @@ public class MainActivity extends Activity {
         insets(page, header, ui.dp(10));
         setContentView(page);
         renderReady(true);
-        if (intro) Intro.play(this, ui);
+        if (intro) Intro.play(this, ui, badgeView);
     }
 
     /** The page: black, warmed by a soft gold light from the top-left (as on the reference's cards). */
@@ -254,7 +256,8 @@ public class MainActivity extends Activity {
         // A gold "G" on the left, the build as a pill on the right.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(badge(46), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
+        badgeView = badge(46);
+        top.addView(badgeView, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
         top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         TextView build = ui.chip("Build " + Updater.current(), 0xFF1C1B21, ui.accent);
         build.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
@@ -1400,7 +1403,8 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ui.dp(96), ui.dp(96));
         llp.gravity = Gravity.CENTER_HORIZONTAL;
-        page.addView(badge(96), llp);
+        badgeView = badge(96);
+        page.addView(badgeView, llp);
         TextView title = ui.display("Gowtham", 36, ui.accent);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, ui.dp(14), 0, 0);
