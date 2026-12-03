@@ -2,10 +2,9 @@ name: UI preview (screenshots)
 
 # Draws the Gowtham app's screens and its round buttons to PNG files (Robolectric, no phone) and
 # attaches them to the temporary "ui-preview" pre-release, to check the look before a real build.
+# Run by hand only for now: the ui-preview pre-release is full (GitHub keeps at most 1000 files
+# in a release) - once it is deleted, the next run makes it again.
 on:
-  push:
-    branches: ["ccr-4452863c-nezr1u"]
-    paths: ["inspector/**", "tools/ui-preview/**", ".github/workflows/ui-preview.yml"]
   workflow_dispatch:
 
 permissions:
