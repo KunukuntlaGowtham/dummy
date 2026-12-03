@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -15,9 +16,13 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -29,23 +34,33 @@ import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
-/** The app's own screen: whether the Scan button is on, and the last scan's full report. */
+/**
+ * The app's own screen: a header saying whether the round buttons are on (and a newer build, or
+ * the admin's stop), then three tabs - 📋 Report (the last run's report, to share), ⚙ Settings
+ * (grouped cards of switches and choices) and ❓ Help (the flows, step by step). Light or dark,
+ * as the phone is set.
+ */
 public class MainActivity extends Activity {
 
-    /** The accent (iOS indigo) - the name kept from the green it was. */
-    private static final int GREEN = Glass.ACCENT;
-    /** An unchosen chip: clear glass tinted with the accent. */
-    private static final int CHIP_OFF = 0x1F5856D6;
+    private Ui ui;
     private TextView status;
     private Runnable refreshDate;
     private TextView report;
+    private TextView reportHead;
+    private TextView ledgerText;
+    /** The header, padded under the status bar once its height is known. */
+    private LinearLayout header;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        ui = new Ui(this);
+        // Dialogs (the date picker) and the keyboard follow the same light / dark.
+        setTheme(ui.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(0xFF3A2FA8);
-        getWindow().setNavigationBarColor(0xFF3D8BD9);
+        bars();
         // Signed out (or no valid licence): only the sign-in screen.
         if (!Auth.signedIn(this)) {
             setContentView(signInPage());
@@ -55,155 +70,32 @@ public class MainActivity extends Activity {
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackground(Glass.wallpaper()); // glass panels sit on an indigo-blue wash
+        page.setBackgroundColor(ui.bg);
+        header = header();
+        page.addView(header);
 
-        // Head: the name, whether the service is on (tap: Accessibility settings), the tabs.
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.VERTICAL);
-        head.setPadding(dp(20), dp(22), dp(20), dp(12));
-        TextView title = new TextView(this);
-        title.setText(R.string.app_name);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(22);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        head.addView(title);
-        status = new TextView(this);
-        status.setTextColor(Color.WHITE);
-        status.setTypeface(Typeface.DEFAULT_BOLD);
-        status.setPadding(dp(14), dp(8), dp(14), dp(8));
-        status.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.topMargin = dp(8);
-        head.addView(status, stLp);
-        // ⬆ A newer build of this app is out: tap to update (checked each time the app opens).
-        TextView updateBanner = new TextView(this);
-        updateBanner.setTextColor(Color.WHITE);
-        updateBanner.setTypeface(Typeface.DEFAULT_BOLD);
-        updateBanner.setPadding(dp(14), dp(8), dp(14), dp(8));
-        GradientDrawable ub = new GradientDrawable();
-        ub.setCornerRadius(dp(18));
-        ub.setColor(0xFFEF6C00);
-        updateBanner.setBackground(ub);
-        updateBanner.setVisibility(View.GONE);
-        updateBanner.setOnClickListener(v -> Updater.install(this, m -> Toast.makeText(this, m, Toast.LENGTH_LONG).show()));
-        LinearLayout.LayoutParams ubLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        ubLp.topMargin = dp(8);
-        head.addView(updateBanner, ubLp);
-        Updater.latest(n -> {
-            if (n > Updater.current()) {
-                updateBanner.setText("⬆ Build " + n + " is ready (you have " + Updater.current() + ") - tap to update");
-                updateBanner.setVisibility(View.VISIBLE);
-            }
-        });
-        LinearLayout tabs = new LinearLayout(this);
-        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        tabsLp.topMargin = dp(14);
-        head.addView(tabs, tabsLp);
-        page.addView(head);
-
-        // Tab 1: the last run's report, with Share / Copy / Save.
-        LinearLayout reportTab = new LinearLayout(this);
-        reportTab.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setPadding(dp(12), dp(12), dp(12), dp(2));
-        buttons.addView(pill("Share", v -> share()));
-        buttons.addView(pill("Copy", v -> copy()));
-        buttons.addView(pill("Save to Downloads", v -> save()));
-        // Everything to find a fault (was long-press ⚡, which now ticks all at once).
-        buttons.addView(pill("⚡ Full report", v -> {
-            String all = FastTick.fullReport();
-            if (all == null) {
-                Toast.makeText(this, "Turn the Gowtham service on first", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            android.content.ClipboardManager cb = getSystemService(android.content.ClipboardManager.class);
-            if (cb != null) cb.setPrimaryClip(android.content.ClipData.newPlainText("Gowtham report", all));
-            Toast.makeText(this, "⚡ Full report copied - paste it in a chat", Toast.LENGTH_LONG).show();
-        }));
-        HorizontalScrollView buttonsWide = new HorizontalScrollView(this);
-        buttonsWide.setHorizontalScrollBarEnabled(false);
-        buttonsWide.addView(buttons);
-        reportTab.addView(buttonsWide);
-        report = new TextView(this);
-        report.setTypeface(Typeface.MONOSPACE);
-        report.setTextSize(11);
-        report.setTextColor(0xFF22262A);
-        report.setTextIsSelectable(true);
-        report.setPadding(dp(14), dp(12), dp(14), dp(24));
-        HorizontalScrollView wide = new HorizontalScrollView(this);
-        wide.addView(report);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(wide);
-        scroll.setBackground(Glass.lightCard(getResources().getDisplayMetrics().density));
-        scroll.setClipToOutline(true);
-        LinearLayout.LayoutParams sheetLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-        sheetLp.setMargins(dp(12), dp(10), dp(12), dp(12));
-        reportTab.addView(scroll, sheetLp);
-
-        // Tab 2: settings - which buttons show, the Auto flow, test mode - as cards.
-        LinearLayout settings = new LinearLayout(this);
-        settings.setOrientation(LinearLayout.VERTICAL);
-        settings.setPadding(0, dp(4), 0, dp(24));
-        settings.addView(card("👤 Account", 0xFF5856D6, account()));
-        settings.addView(card("⬆ Updates", 0xFFEF6C00, updates()));
-        settings.addView(card("🗑 Delete list (this booking only)", 0xFFC62828, deleteList()));
-        settings.addView(card("Round buttons on the screen", 0xFF2E7D32, shownChooser()));
-        settings.addView(card("🤖 Auto flow (the 🤖 button turns it on / off)", 0xFF37474F, autoFlow()));
-        settings.addView(card("🧪 Test mode", 0xFFC62828, testMode()));
-        settings.addView(card("📱 Phone setup", 0xFF1565C0, phoneSetup()));
-        ScrollView settingsTab = new ScrollView(this);
-        settingsTab.addView(settings);
-
-        // Tab 3: how to use - the flows drawn step by step, and every button.
-        ScrollView helpTab = new ScrollView(this);
-        helpTab.addView(helpGuide());
-
-        View[] panes = {reportTab, settingsTab, helpTab};
-        String[] names = {"📋 Report", "⚙ Settings", "❓ Help"};
+        // The three tabs, one shown at a time (the last one opened comes back).
+        View[] panes = {reportTab(), settingsTab(), helpTab()};
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         for (View v : panes) {
             body.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
         }
-        android.content.SharedPreferences ui = getSharedPreferences("settings", MODE_PRIVATE);
-        TextView[] tabViews = new TextView[panes.length];
-        Runnable[] paint = new Runnable[1];
-        paint[0] = () -> {
-            int open = ui.getInt("tab", 0);
-            for (int i = 0; i < panes.length; i++) {
-                boolean on = i == open;
-                panes[i].setVisibility(on ? View.VISIBLE : View.GONE);
-                tabViews[i].setTextColor(on ? GREEN : Color.WHITE);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(18));
-                bg.setColor(on ? 0xF2FFFFFF : 0x2EFFFFFF);
-                if (!on) bg.setStroke(dp(1), 0x59FFFFFF);
-                tabViews[i].setBackground(bg);
-            }
-        };
-        for (int i = 0; i < panes.length; i++) {
-            int k = i;
-            TextView t = new TextView(this);
-            t.setText(names[i]);
-            t.setTypeface(Typeface.DEFAULT_BOLD);
-            t.setTextSize(13);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(dp(6), dp(9), dp(6), dp(9));
-            t.setOnClickListener(v -> {
-                ui.edit().putInt("tab", k).apply();
-                paint[0].run();
-            });
-            tabViews[i] = t;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            lp.setMargins(i == 0 ? 0 : dp(4), 0, i == panes.length - 1 ? 0 : dp(4), 0);
-            tabs.addView(t, lp);
-        }
-        paint[0].run();
+        SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
+        String[] names = {"📋 Report", "⚙ Settings", "❓ Help"};
+        LinearLayout tabs = headerTabs(names, sp.getInt("tab", 0), k -> {
+            sp.edit().putInt("tab", k).apply();
+            for (int i = 0; i < panes.length; i++) panes[i].setVisibility(i == k ? View.VISIBLE : View.GONE);
+        });
+        int open = Math.max(0, Math.min(panes.length - 1, sp.getInt("tab", 0)));
+        for (int i = 0; i < panes.length; i++) panes[i].setVisibility(i == open ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = ui.dp(16);
+        header.addView(tabs, tlp);
         page.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        insets(page, header, ui.dp(14));
         setContentView(page);
     }
 
@@ -219,13 +111,257 @@ public class MainActivity extends Activity {
         if (refreshDate != null) refreshDate.run();
         if (ledgerText != null) ledgerText.setText(DeleteLedger.text(DeleteLedger.load(this)));
         boolean on = serviceOn();
-        status.setText(on ? "●  Scan button is on" : "○  Off - tap to turn on in Accessibility");
-        GradientDrawable chip = new GradientDrawable();
-        chip.setCornerRadius(dp(18));
-        chip.setColor(on ? 0x33FFFFFF : 0x66D64545);
-        status.setBackground(chip);
+        status.setText(on ? "●  Buttons on" : "○  Off · tap to turn on");
+        status.setContentDescription(on ? "The Gowtham service is on" : "Off - tap to turn on in Accessibility");
+        status.setBackground(ui.round(on ? 0x3334C759 : 0x66FF3B30, 16));
         String text = lastReport();
-        report.setText(text.isEmpty() ? "No scan yet." : text);
+        report.setText(text.isEmpty() ? "No report yet.\n\nRun 🔍 Scan, ☑ Tick, ⚡ or ▶ Go on the TTD app - its report comes here." : text);
+        reportHead.setText(reportTitle(text));
+    }
+
+    // ---- the window: drawn under the status and navigation bars (Android 15 does it anyway) --
+
+    private void bars() {
+        Window w = getWindow();
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            android.view.WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(ui.dark ? 0 : light,
+                        light | android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+            }
+        } else {
+            // Older Android: the bars keep their place, coloured to match.
+            w.setStatusBarColor(ui.wash[0]);
+            w.setNavigationBarColor(ui.bg);
+            if (!ui.dark) w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+    }
+
+    /** The status bar's height on {@code top} (as padding), the navigation bar's (and keyboard's) under {@code root}. */
+    private void insets(View root, View top, int topPad) {
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            int t, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets s = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                android.graphics.Insets k = in.getInsets(WindowInsets.Type.ime());
+                t = s.top;
+                b = Math.max(s.bottom, k.bottom);
+            } else {
+                t = in.getSystemWindowInsetTop();
+                b = in.getSystemWindowInsetBottom();
+            }
+            if (top != null) top.setPadding(top.getPaddingLeft(), t + topPad, top.getPaddingRight(), top.getPaddingBottom());
+            v.setPadding(v.getPaddingLeft(), top == null ? t : v.getPaddingTop(), v.getPaddingRight(), b);
+            return in;
+        });
+    }
+
+    // ---- the header -----------------------------------------------------------------------
+
+    private LinearLayout header() {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(ui.dp(20), ui.dp(14), ui.dp(20), ui.dp(16));
+        GradientDrawable wash = new GradientDrawable(GradientDrawable.Orientation.TL_BR, ui.wash);
+        float r = ui.dp(26);
+        wash.setCornerRadii(new float[] {0, 0, 0, 0, r, r, r, r});
+        head.setBackground(wash);
+
+        // The name, and who is signed in; the build on the right.
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView logo = ui.text("G", 20, Color.WHITE, true);
+        logo.setGravity(Gravity.CENTER);
+        GradientDrawable lg = new GradientDrawable();
+        lg.setShape(GradientDrawable.OVAL);
+        lg.setColor(0x33FFFFFF);
+        lg.setStroke(ui.dp(1.5f), 0x80FFFFFF);
+        logo.setBackground(lg);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44));
+        llp.rightMargin = ui.dp(12);
+        top.addView(logo, llp);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView title = ui.text("Gowtham", 24, Color.WHITE, true);
+        words.addView(title);
+        String who = Auth.email(this);
+        TextView sub = ui.text(who.isEmpty() ? "Signed in" : who, 13, 0xCCFFFFFF, false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        words.addView(sub);
+        top.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView build = ui.chip("Build " + Updater.current(), 0x26FFFFFF, Color.WHITE);
+        build.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        top.addView(build);
+        head.addView(top);
+
+        // Whether the round buttons are on (tap: Accessibility settings), and a newer build.
+        LinearLayout chips = new LinearLayout(this);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        status = ui.chip("", 0x33FFFFFF, Color.WHITE);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        status.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
+        status.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        chips.addView(status);
+        TextView update = ui.chip("", 0xFFFF9500, Color.WHITE);
+        update.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        update.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
+        update.setVisibility(View.GONE);
+        update.setOnClickListener(v -> Updater.install(this, m -> Toast.makeText(this, m, Toast.LENGTH_LONG).show()));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        ulp.leftMargin = ui.dp(8);
+        chips.addView(update, ulp);
+        HorizontalScrollView chipsWide = new HorizontalScrollView(this);
+        chipsWide.setHorizontalScrollBarEnabled(false);
+        chipsWide.addView(chips);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = ui.dp(14);
+        head.addView(chipsWide, clp);
+        // ⬆ A newer build of this app is out: tap to update (checked each time the app opens).
+        Updater.latest(n -> {
+            if (n > Updater.current()) {
+                update.setText("⬆ Build " + n + " ready · tap to update");
+                update.setVisibility(View.VISIBLE);
+            }
+        });
+
+        // The admin stopped this phone: said at the top, in red.
+        if (License.stopped(this)) {
+            TextView stop = ui.text(License.adminMessage(this), 14, Color.WHITE, true);
+            stop.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9));
+            stop.setBackground(ui.round(0xE6D70015, 12));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = ui.dp(10);
+            head.addView(stop, slp);
+        }
+        return head;
+    }
+
+    /** The tabs as one segmented bar on the header's wash; {@code pick} gets the tab tapped. */
+    private LinearLayout headerTabs(String[] names, int chosen, java.util.function.IntConsumer pick) {
+        LinearLayout seg = new LinearLayout(this);
+        seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        seg.setBackground(ui.round(0x29FFFFFF, 14));
+        List<TextView> parts = new ArrayList<>();
+        int[] at = {Math.max(0, Math.min(names.length - 1, chosen))};
+        Runnable paint = () -> {
+            for (int i = 0; i < parts.size(); i++) {
+                boolean on = i == at[0];
+                TextView p = parts.get(i);
+                p.setTextColor(on ? (ui.dark ? Color.WHITE : Glass.ACCENT) : Color.WHITE);
+                p.setBackground(on ? ui.round(ui.dark ? 0x40FFFFFF : Color.WHITE, 11) : null);
+                p.setContentDescription(names[i] + (on ? ", open" : ""));
+            }
+        };
+        for (int i = 0; i < names.length; i++) {
+            int k = i;
+            TextView p = ui.text(names[i], 14, Color.WHITE, true);
+            p.setGravity(Gravity.CENTER);
+            p.setSingleLine(true);
+            p.setPadding(ui.dp(4), ui.dp(9), ui.dp(4), ui.dp(9));
+            p.setOnClickListener(v -> {
+                at[0] = k;
+                paint.run();
+                pick.accept(k);
+            });
+            parts.add(p);
+            seg.addView(p, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        paint.run();
+        return seg;
+    }
+
+    // ---- 📋 Report ------------------------------------------------------------------------
+
+    private View reportTab() {
+        LinearLayout tab = new LinearLayout(this);
+        tab.setOrientation(LinearLayout.VERTICAL);
+        tab.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(12));
+
+        // Share / Copy / Save / ⚡ Full report: four equal buttons, an icon over a word.
+        LinearLayout actions = new LinearLayout(this);
+        actions.addView(action("📤", "Share", v -> share()), actionLp(0));
+        actions.addView(action("📋", "Copy", v -> copy()), actionLp(1));
+        actions.addView(action("⬇", "Save", v -> save()), actionLp(1));
+        // Everything to find a fault (was long-press ⚡, which now ticks all at once).
+        actions.addView(action("⚡", "Full report", v -> {
+            String all = FastTick.fullReport();
+            if (all == null) {
+                Toast.makeText(this, "Turn the Gowtham service on first", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            ClipboardManager cb = getSystemService(ClipboardManager.class);
+            if (cb != null) cb.setPrimaryClip(ClipData.newPlainText("Gowtham report", all));
+            Toast.makeText(this, "⚡ Full report copied - paste it in a chat", Toast.LENGTH_LONG).show();
+        }), actionLp(1));
+        tab.addView(actions);
+
+        // The report itself, in a card: its first line as a title, the rest as it was written.
+        LinearLayout card = ui.cardBox();
+        reportHead = ui.text("", 15, ui.text, true);
+        reportHead.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(10));
+        card.addView(reportHead);
+        card.addView(ui.hairline(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, ui.dp(0.6f))));
+        report = new TextView(this);
+        report.setTypeface(Typeface.MONOSPACE);
+        report.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        report.setTextColor(ui.text);
+        report.setLineSpacing(ui.dp(1.5f), 1f);
+        report.setTextIsSelectable(true);
+        report.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(24));
+        HorizontalScrollView wide = new HorizontalScrollView(this);
+        wide.setHorizontalScrollBarEnabled(false);
+        wide.addView(report);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(wide);
+        card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+        lp.topMargin = ui.dp(14);
+        tab.addView(card, lp);
+        return tab;
+    }
+
+    /** The report's first line (what ran), for the card's title. */
+    private static String reportTitle(String text) {
+        if (text.isEmpty()) return "📋 Last report";
+        int nl = text.indexOf('\n');
+        String first = (nl < 0 ? text : text.substring(0, nl)).trim();
+        return first.isEmpty() ? "📋 Last report" : first;
+    }
+
+    private LinearLayout.LayoutParams actionLp(int i) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        if (i > 0) lp.leftMargin = ui.dp(10);
+        return lp;
+    }
+
+    /** A square button: an icon over its name. */
+    private View action(String icon, String name, View.OnClickListener onTap) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(ui.dp(4), ui.dp(12), ui.dp(4), ui.dp(10));
+        b.setBackground(ui.pressable(ui.card, 16));
+        if (!ui.dark) b.setElevation(ui.dp(1));
+        TextView i = ui.text(icon, 21, ui.accent, false);
+        i.setGravity(Gravity.CENTER);
+        b.addView(i);
+        TextView n = ui.text(name, 12.5f, ui.text, true);
+        n.setGravity(Gravity.CENTER);
+        n.setSingleLine(true);
+        n.setPadding(0, ui.dp(4), 0, 0);
+        b.addView(n);
+        b.setContentDescription(name);
+        b.setOnClickListener(onTap);
+        return b;
     }
 
     private String lastReport() {
@@ -300,96 +436,151 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static final String[] SHOWN_NAMES = {"🔍 Scan", "☑ Tick", "✖ Clear", "📅 Book", "▶ Go", "🤖 Auto", "📋 Report", "🗑 Delete", "👁 Watch"};
+    // ---- ⚙ Settings -----------------------------------------------------------------------
 
-    /**
-     * Which round buttons are on the screen: one chip each, tap to show / hide it. The buttons
-     * left out only go from the screen - everything they do stays (a linked Tick still runs).
-     */
-    private View shownChooser() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(note("Tap to show / hide."));
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, dp(6), 0, 0);
-        android.content.SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
-        for (int i = 0; i < InspectorService.SHOWN_KEYS.length; i++) {
+    private View settingsTab() {
+        SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
+        LinearLayout s = new LinearLayout(this);
+        s.setOrientation(LinearLayout.VERTICAL);
+        s.setPadding(0, ui.dp(2), 0, ui.dp(32));
+
+        s.addView(ui.group("Round buttons on the screen", buttonTiles(sp),
+                ui.switchRow(sp, "show_page", true, "📍", 0x1565C0, "Page badge", "The pill at the top: which page is open"),
+                ui.switchRow(sp, "show_clock", true, "🕒", 0x37474F, "Clock", "Internet time, top right - drag it anywhere")));
+        s.addView(ui.footnote("Tap a button to show or hide it. A hidden one only leaves the screen - what it does keeps working."));
+
+        s.addView(ui.group("⚡ Fast tick", fastSpeed(sp)));
+        s.addView(ui.footnote("A pause before each next box: Fastest none, Fast 0.1 s, Medium 0.25 s, Slow 0.5 s."));
+
+        s.addView(autoPage2(sp));
+        List<View> dayRows = ui.pickList(dayLabels(), dayIndex(sp), k -> sp.edit().putString("date_fallback", DayPick.MODES[k]).apply());
+        s.addView(ui.group("If that date isn't open (green / yellow), take", dayRows.toArray(new View[0])));
+
+        s.addView(ui.group("🤖 Auto flow · pages 3 and 4",
+                ui.switchRow(sp, "auto_start_page3", true, "☑", 0x6A2C91, "Start Tick by itself on page 3",
+                        "Off: you start Tick"),
+                ui.switchRow(sp, "auto_delete_missed", false, "🗑", 0xC62828, "After every Tick, delete the rows not ticked",
+                        "Back to page 1, delete them, try once more"),
+                ui.switchRow(sp, "delete_name_check", true, "🔎", 0x455A64, "Delete checks each name",
+                        "Off: deletes by number only - careful"),
+                ui.row("✅", 0x2E7D32, "Page 4", "Confirm is pressed the moment it shows", null, null)));
+        s.addView(ui.footnote("The 🤖 button turns the Auto flow on and off."));
+
+        s.addView(ui.group("🗑 Delete list · this booking only", deleteList()));
+        s.addView(ui.group("🧪 Test mode", testMode(sp)));
+        s.addView(ui.group("📱 Phone setup", phoneSetup()));
+        s.addView(ui.group("⬆ Updates", updates()));
+        s.addView(ui.group("👤 Account", account()));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(s);
+        return scroll;
+    }
+
+    /** The round buttons as tiles, three in a row, each showing how it looks; tap to show / hide. */
+    private View buttonTiles(SharedPreferences sp) {
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(6));
+        LinearLayout row = null;
+        int n = InspectorService.SHOWN_KEYS.length;
+        for (int i = 0; i < n; i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(this);
+                grid.addView(row);
+            }
             String key = "show_" + InspectorService.SHOWN_KEYS[i];
-            String name = SHOWN_NAMES[i];
-            TextView chip = new TextView(this);
-            chip.setTypeface(Typeface.DEFAULT_BOLD);
-            chip.setTextSize(13);
-            chip.setPadding(dp(12), dp(7), dp(12), dp(7));
+            String name = InspectorService.SHOWN_NAMES[i];
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER_HORIZONTAL);
+            tile.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(8));
+            TextView disc = ui.text(InspectorService.SHOWN_ICONS[i], 19, Color.WHITE, false);
+            disc.setGravity(Gravity.CENTER);
+            disc.setBackground(Glass.button(InspectorService.SHOWN_COLOURS[i], ui.density));
+            tile.addView(disc, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
+            TextView label = ui.text(name, 13.5f, ui.text, true);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(0, ui.dp(6), 0, 0);
+            tile.addView(label);
+            TextView state = ui.text("", 12, ui.text2, false);
+            state.setGravity(Gravity.CENTER);
+            tile.addView(state);
             Runnable paint = () -> {
                 boolean on = sp.getBoolean(key, InspectorService.shownDefault(key.substring(5)));
-                chip.setText((on ? "✓ " : "") + name);
-                chip.setTextColor(on ? Color.WHITE : GREEN);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(18));
-                bg.setColor(on ? GREEN : CHIP_OFF);
-                chip.setBackground(bg);
-                chip.setContentDescription(name + (on ? ", shown" : ", hidden"));
+                disc.setAlpha(on ? 1f : 0.35f);
+                state.setText(on ? "✓ Shown" : "Hidden");
+                state.setTextColor(on ? ui.accent : ui.text2);
+                GradientDrawable bg = ui.round(on ? ui.accentSoft : ui.field, 14);
+                if (on) bg.setStroke(ui.dp(1.5f), ui.accent);
+                tile.setBackground(bg);
+                tile.setContentDescription(name + (on ? ", shown" : ", hidden"));
             };
             paint.run();
-            chip.setOnClickListener(v -> {
+            tile.setOnClickListener(v -> {
                 sp.edit().putBoolean(key, !sp.getBoolean(key, InspectorService.shownDefault(key.substring(5)))).apply();
                 paint.run();
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = dp(10);
-            row.addView(chip, lp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            lp.setMargins(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+            row.addView(tile, lp);
         }
-        // Not a round button: the 📍 badge at the top saying which page of the booking is open.
-        row.addView(settingChip(sp, "show_page", "📍 Page", "Page badge"), chipLp());
-        row.addView(settingChip(sp, "show_clock", "🕒 Clock", "Live clock"), chipLp());
-        HorizontalScrollView wide = new HorizontalScrollView(this);
-        wide.setHorizontalScrollBarEnabled(false);
-        wide.addView(row);
-        box.addView(wide);
+        return grid;
+    }
+
+    /** ⚡'s ticking speed as four choices side by side (a pause before each next box). */
+    private View fastSpeed(SharedPreferences sp) {
+        long gap = sp.getLong("fast_gap_ms", 0);
+        int chosen = 0;
+        for (int k = 0; k < FastTick.GAPS.length; k++) if (FastTick.GAPS[k] == gap) chosen = k;
+        TextView value = ui.value("");
+        Runnable say = () -> {
+            long g = sp.getLong("fast_gap_ms", 0);
+            value.setText(g == 0 ? "no pause" : g + " ms a box");
+        };
+        say.run();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(ui.row("⚡", 0xEF6C00, "Speed", null, value, null));
+        View seg = ui.segmented(FastTick.GAP_NAMES, chosen, k -> {
+            sp.edit().putLong("fast_gap_ms", FastTick.GAPS[k]).apply();
+            say.run();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(ui.dp(14), 0, ui.dp(14), ui.dp(14));
+        box.addView(seg, lp);
         return box;
     }
 
-    /** The Auto flow as steps, each with its setting next to it. */
-    private View autoFlow() {
-        android.content.SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(note("With 🤖 on, one press of ▶ Go runs the booking through:"));
-        box.addView(step("Page 2", "▶ Go fills the four dropdowns (State, Location, Name, Type), the date, the checkbox and the slot, then Continue."));
-        // Go's saved choices, here too: the date can be typed here; all three by long-pressing ▶ Go.
-        TextView saved = note("");
-        saved.setPadding(dp(16), dp(4), 0, 0);
-        Runnable showSaved = () -> {
-            Booker.Plan sv = new Booker.Plan();
-            Booker.loadPicks(sp, sv);
-            String radio = sp.getString("book_radio", "");
-            StringBuilder lines = new StringBuilder();
-            for (int i = 0; i < Booker.LEVELS.length; i++) {
-                lines.append(Booker.LEVELS[i]).append(": ").append(sv.pick[i].isEmpty() ? "as the page has it" : sv.pick[i]).append('\n');
-            }
-            saved.setText(lines + "Slot: " + (radio.isEmpty() ? "the first" : radio)
-                    + "\n(choose them from the page's own lists: 📅 Book on page 2)");
-        };
-        showSaved.run();
-        box.addView(saved);
-        LinearLayout dateRow = new LinearLayout(this);
-        dateRow.setGravity(Gravity.CENTER_VERTICAL);
-        dateRow.setPadding(dp(16), dp(2), 0, 0);
-        TextView dateLabel = new TextView(this);
-        dateLabel.setText("Date: ");
-        dateLabel.setTextColor(0xFF4A4F4A);
-        dateLabel.setTextSize(13);
-        dateRow.addView(dateLabel);
-        // The date picked on a calendar (no typing): tap the pill.
-        TextView datePill = (TextView) pill("", null);
+    /** Page 2: what ▶ Go picks (as 📅 Book saved it), and the date - tap to choose it on a calendar. */
+    private View autoPage2(SharedPreferences sp) {
+        List<View> rows = new ArrayList<>();
+        Booker.Plan sv = new Booker.Plan();
+        Booker.loadPicks(sp, sv);
+        for (int i = 0; i < Booker.LEVELS.length; i++) {
+            rows.add(info(Booker.LEVELS[i], sv.pick[i].isEmpty() ? "As the page has it" : sv.pick[i]));
+        }
+        String radio = sp.getString("book_radio", "");
+        rows.add(info("Slot", radio.isEmpty() ? "The first" : radio));
+
+        // The date picked on a calendar (no typing): tap the row; ✕ clears it.
+        TextView clear = ui.text("✕", 17, ui.text2, true);
+        clear.setPadding(ui.dp(12), ui.dp(6), ui.dp(4), ui.dp(6));
+        clear.setContentDescription("No date");
+        TextView dateValue = ui.value("");
+        LinearLayout end = new LinearLayout(this);
+        end.setGravity(Gravity.CENTER_VERTICAL);
+        end.addView(dateValue);
+        end.addView(clear);
         Runnable showDate = () -> {
             String d = sp.getString("book_date", "");
-            datePill.setText(d.isEmpty() ? "📅 Pick a date" : "📅 " + d);
+            dateValue.setText(d.isEmpty() ? "Pick a date ›" : d);
+            dateValue.setTextColor(d.isEmpty() ? ui.accent : ui.text);
+            clear.setVisibility(d.isEmpty() ? View.GONE : View.VISIBLE);
         };
         refreshDate = showDate; // shown afresh when you come back (📅 Book may have changed it)
         showDate.run();
-        datePill.setOnClickListener(v -> {
+        LinearLayout dateRow = ui.row("📅", 0x1565C0, "Date", null, end, v -> {
             java.util.Calendar c = java.util.Calendar.getInstance();
             Booker.Plan p = new Booker.Plan();
             if (Booker.parseDate(sp.getString("book_date", ""), p)) c.set(p.year, p.month - 1, p.day);
@@ -400,88 +591,78 @@ public class MainActivity extends Activity {
             dlg.getDatePicker().setMinDate(System.currentTimeMillis() - 1000);
             dlg.show();
         });
-        TextView clear = new TextView(this);
-        clear.setText("✕ no date");
-        clear.setTextColor(0xFF6A6F6A);
-        clear.setTextSize(12);
-        clear.setPadding(dp(4), dp(8), dp(8), dp(8));
         clear.setOnClickListener(v -> {
             sp.edit().putString("book_date", "").apply();
             showDate.run();
         });
-        dateRow.addView(datePill);
-        dateRow.addView(clear);
-        box.addView(dateRow);
-        TextView dateHead = note("If the date isn't open (green / yellow), take:");
-        dateHead.setPadding(dp(16), dp(4), 0, 0);
-        box.addView(dateHead);
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(dp(16), dp(6), 0, dp(4));
-        java.util.List<Runnable> paints = new java.util.ArrayList<>();
-        for (String mode : DayPick.MODES) {
-            TextView chip = new TextView(this);
-            chip.setTypeface(Typeface.DEFAULT_BOLD);
-            chip.setTextSize(13);
-            chip.setPadding(dp(12), dp(7), dp(12), dp(7));
-            Runnable paint = () -> {
-                boolean on = mode.equals(sp.getString("date_fallback", DayPick.WEEK));
-                chip.setText((on ? "● " : "") + DayPick.label(mode));
-                chip.setTextColor(on ? Color.WHITE : GREEN);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(18));
-                bg.setColor(on ? GREEN : CHIP_OFF);
-                chip.setBackground(bg);
-                chip.setContentDescription(DayPick.label(mode) + (on ? ", chosen" : ""));
-            };
-            paints.add(paint);
-            chip.setOnClickListener(v -> {
-                sp.edit().putString("date_fallback", mode).apply();
-                for (Runnable r : paints) r.run();
-            });
-            row.addView(chip, chipLp());
-        }
-        for (Runnable r : paints) r.run();
-        HorizontalScrollView wide = new HorizontalScrollView(this);
-        wide.setHorizontalScrollBarEnabled(false);
-        wide.addView(row);
-        box.addView(wide);
-        box.addView(step("Page 3", "☑ Tick starts 1 s later and ticks every sevak. All ticked: Continue."));
-        LinearLayout retry = new LinearLayout(this);
-        retry.setPadding(dp(16), dp(6), 0, dp(4));
-        retry.addView(settingChip(sp, "auto_delete_missed", "🤖 After every Tick: rows not ticked - back, delete, retry once",
-                "Auto deletes rows not ticked", false), chipLp());
-        retry.addView(settingChip(sp, "auto_start_page3", "🤖 Auto starts Tick by itself when page 3 opens (off: you start Tick)",
-                "Auto starts Tick on page 3", true), chipLp());
-        retry.addView(settingChip(sp, "delete_name_check", "🔎 Delete checks each name (turn off to delete by number only - careful)",
-                "Delete checks names", true), chipLp());
-        retry.addView(fastSpeedChip(sp), chipLp());
-        HorizontalScrollView wide2 = new HorizontalScrollView(this);
-        wide2.setHorizontalScrollBarEnabled(false);
-        wide2.addView(retry);
-        box.addView(wide2);
-        box.addView(step("Page 4", "Confirm is pressed the moment it shows."));
+        rows.add(dateRow);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(ui.group("🤖 Auto flow · page 2", rows.toArray(new View[0])));
+        box.addView(ui.footnote("With 🤖 on, one press of ▶ Go fills page 2 (the four dropdowns, the date, the checkbox and the slot), then Continue. "
+                + "Choose them from the page's own lists with 📅 Book on page 2."));
         return box;
     }
 
+    /** "SEVA STATE / Andhra Pradesh": a small name over its value. */
+    private View info(String name, String value) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(ui.dp(16), ui.dp(9), ui.dp(16), ui.dp(9));
+        r.addView(ui.text(name, 12.5f, ui.text2, false));
+        TextView v = ui.text(value, 15.5f, ui.text, false);
+        v.setPadding(0, ui.dp(1), 0, 0);
+        r.addView(v);
+        return r;
+    }
+
+    private static String[] dayLabels() {
+        String[] out = new String[DayPick.MODES.length];
+        for (int i = 0; i < out.length; i++) out[i] = DayPick.label(DayPick.MODES[i]);
+        return out;
+    }
+
+    private static int dayIndex(SharedPreferences sp) {
+        String mode = sp.getString("date_fallback", DayPick.WEEK);
+        for (int i = 0; i < DayPick.MODES.length; i++) if (DayPick.MODES[i].equals(mode)) return i;
+        return 0;
+    }
+
+    /** Who is to be deleted and what became of each: kept on the phone, shown here. */
+    private View deleteList() {
+        ledgerText = ui.body(DeleteLedger.text(DeleteLedger.load(this)));
+        TextView refresh = ui.tonal("Refresh");
+        refresh.setOnClickListener(v -> ledgerText.setText(DeleteLedger.text(DeleteLedger.load(this))));
+        TextView clear = ui.destructive("Clear list");
+        clear.setOnClickListener(v -> {
+            DeleteLedger.clear(this);
+            ledgerText.setText(DeleteLedger.text(DeleteLedger.load(this)));
+            Toast.makeText(this, "Delete list cleared", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout buttons = ui.buttonRow(refresh, clear);
+        buttons.setPadding(0, ui.dp(10), 0, 0);
+        return ui.pad(ledgerText, buttons);
+    }
+
     /** Test mode: the trip back to page 1 and forward, with numbers to delete (0 = none). */
-    private View testMode() {
-        android.content.SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
+    private View testMode(SharedPreferences sp) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(settingChip(sp, "test_mode", "🧪 Test mode", "Test mode", false), chipLp());
-        TextView label = new TextView(this);
-        label.setText("Delete:");
-        label.setTextColor(0xFF4A4F4A);
-        label.setTextSize(13);
-        row.addView(label);
-        android.widget.EditText numbers = new android.widget.EditText(this);
+        box.addView(ui.switchRow(sp, "test_mode", false, "🧪", 0xC62828, "Test mode",
+                "The red 🗑 shows; the page badge says 🧪 TEST"));
+        box.addView(ui.hairline(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, ui.dp(0.6f))));
+        EditText numbers = new EditText(this);
         numbers.setSingleLine(true);
         numbers.setText(sp.getString("test_delete", "0"));
         numbers.setHint("0 or 2, 5");
-        numbers.setTextSize(14);
-        numbers.setMinWidth(dp(110));
+        numbers.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        numbers.setTextColor(ui.text);
+        numbers.setHintTextColor(ui.text2);
+        numbers.setMinWidth(ui.dp(110));
+        numbers.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        numbers.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
+        numbers.setBackground(ui.round(ui.field, 10));
         numbers.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         numbers.addTextChangedListener(new android.text.TextWatcher() {
             @Override
@@ -497,14 +678,14 @@ public class MainActivity extends Activity {
                 sp.edit().putString("test_delete", e.toString().trim()).apply();
             }
         });
-        row.addView(numbers);
-        box.addView(row);
-        box.addView(note("• On: the red 🗑 button shows, and the page badge says 🧪 TEST."));
-        box.addView(note("• After the next Tick (🤖 on or off), it goes back to page 1, deletes these numbers (0 = none), "
-                + "then forward: page 2's checkbox, Continue, page 3's Continue - and stops on page 4: "
-                + "a test never presses Confirm. Then test mode turns itself off."));
-        box.addView(note("• 🗑 tap: the same trip now. 🗑 long-press: only delete, here on page 1."));
-        box.addView(note("• Numbers go in order, each as numbered on screen at its turn (2, 5: 2, then whoever is 5 after)."));
+        box.addView(ui.row("#", 0x455A64, "Numbers to delete", "0 = delete nobody", numbers, null));
+        box.addView(ui.hairline(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, ui.dp(0.6f))));
+        box.addView(ui.pad(
+                ui.body("• After the next Tick (🤖 on or off), it goes back to page 1, deletes these numbers (0 = none), "
+                        + "then forward: page 2's checkbox, Continue, page 3's Continue - and stops on page 4: "
+                        + "a test never presses Confirm. Then test mode turns itself off."),
+                ui.body("• 🗑 tap: the same trip now. 🗑 long-press: only delete, here on page 1."),
+                ui.body("• Numbers go in order, each as numbered on screen at its turn (2, 5: 2, then whoever is 5 after).")));
         return box;
     }
 
@@ -513,27 +694,26 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            TextView old = note("⚠ Android " + Build.VERSION.RELEASE + ": screenshots need Android 11+. Hidden "
+            TextView old = ui.body("⚠ Android " + Build.VERSION.RELEASE + ": screenshots need Android 11+. Hidden "
                     + "pop-ups are cleared only at their remembered OK place, and Go can't see green / yellow days.");
-            old.setTextColor(0xFFC62828);
+            old.setTextColor(ui.red);
             box.addView(old);
         }
-        box.addView(note("• Buttons disappear after a while (Xiaomi, Redmi, POCO, Oppo, Realme, Vivo, OnePlus): "
+        box.addView(ui.body("• Buttons disappear after a while (Xiaomi, Redmi, POCO, Oppo, Realme, Vivo, OnePlus): "
                 + "set Battery to No restrictions and allow Autostart."));
-        box.addView(note("• Android 13+: the Accessibility switch is greyed out (\"Restricted setting\"): App info → ⋮ → "
+        box.addView(ui.body("• Android 13+: the Accessibility switch is greyed out (\"Restricted setting\"): App info → ⋮ → "
                 + "Allow restricted settings."));
-        box.addView(note("• Dark mode or a vivid screen colour setting can change colours: if Go picks the wrong "
+        box.addView(ui.body("• Dark mode or a vivid screen colour setting can change colours: if Go picks the wrong "
                 + "day, its 📋 Report lists each day's colour."));
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, dp(8), 0, 0);
-        row.addView(pill("Battery settings", v -> open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))));
-        row.addView(pill("App info", v -> open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName())))));
-        HorizontalScrollView wide = new HorizontalScrollView(this);
-        wide.setHorizontalScrollBarEnabled(false);
-        wide.addView(row);
-        box.addView(wide);
-        return box;
+        TextView battery = ui.tonal("Battery settings");
+        battery.setOnClickListener(v -> open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
+        TextView info = ui.tonal("App info");
+        info.setOnClickListener(v -> open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName()))));
+        LinearLayout buttons = ui.buttonRow(battery, info);
+        buttons.setPadding(0, ui.dp(10), 0, 0);
+        box.addView(buttons);
+        return ui.pad(box);
     }
 
     private void open(Intent i) {
@@ -544,74 +724,73 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** A titled frosted card; its title in the card's colour. */
-    private View card(String title, int colour, View content) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(14), dp(12), dp(14), dp(12));
-        c.setBackground(Glass.lightCard(getResources().getDisplayMetrics().density));
-        c.setElevation(dp(4));
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextColor(colour);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextSize(15);
-        t.setPadding(0, 0, 0, dp(6));
-        c.addView(t);
-        c.addView(content);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(12), dp(10), dp(12), 0);
-        c.setLayoutParams(lp);
-        return c;
+    /** ⬆ This build's number, and a button that checks for a newer one and installs it. */
+    private View updates() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(ui.row("⬆", 0xEF6C00, "This build", null, ui.value(String.valueOf(Updater.current())), null));
+        if (!Updater.enabled()) {
+            box.addView(ui.pad(ui.body("This build wasn't made for in-app updates.")));
+            return box;
+        }
+        TextView check = ui.tonal("Check for update");
+        check.setOnClickListener(v -> {
+            Toast.makeText(this, "Looking for a newer build…", Toast.LENGTH_SHORT).show();
+            Updater.latest(n -> {
+                if (n < 0) {
+                    Toast.makeText(this, "Couldn't check - connect to the internet and try again", Toast.LENGTH_LONG).show();
+                } else if (n <= Updater.current()) {
+                    Toast.makeText(this, "You have the newest build (" + Updater.current() + ")", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "Build " + n + " found - updating", Toast.LENGTH_SHORT).show();
+                    Updater.install(this, m -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
+                }
+            });
+        });
+        LinearLayout p = ui.pad(ui.body("A newer build downloads and installs here."), check);
+        ((LinearLayout.LayoutParams) check.getLayoutParams()).topMargin = ui.dp(10);
+        box.addView(p);
+        return box;
     }
 
-    private TextView note(String text) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextColor(0xFF4A4F4A);
-        t.setTextSize(13);
-        t.setLineSpacing(dp(2), 1f);
-        t.setPadding(0, dp(3), 0, dp(3));
-        return t;
-    }
-
-    /** "Page 3  ☑ Tick ..." - a step of the flow. */
-    private View step(String page, String what) {
-        LinearLayout r = new LinearLayout(this);
-        r.setPadding(0, dp(8), 0, dp(2));
-        TextView p = new TextView(this);
-        p.setText(page);
-        p.setTextColor(Color.WHITE);
-        p.setTypeface(Typeface.DEFAULT_BOLD);
-        p.setTextSize(12);
-        p.setPadding(dp(8), dp(3), dp(8), dp(3));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(10));
-        bg.setColor(GREEN);
-        p.setBackground(bg);
-        r.addView(p);
-        TextView w = new TextView(this);
-        w.setText(what);
-        w.setTextColor(0xFF22262A);
-        w.setTextSize(13);
-        w.setPadding(dp(10), 0, 0, 0);
-        r.addView(w, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        return r;
+    /** Settings: who is signed in, and Sign out. */
+    private View account() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        String who = Auth.email(this);
+        box.addView(ui.row("👤", 0x5856D6, who.isEmpty() ? "Signed in" : who, "Signed in", null, null));
+        TextView out = ui.destructive("Sign out");
+        out.setOnClickListener(v -> {
+            Auth.signOut(this);
+            Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show();
+            recreate();
+        });
+        LinearLayout p = ui.pad(ui.body("Checked with Supabase every 15 min"
+                + (License.enforced() ? " (and this phone's licence renewed daily)" : "")
+                + "; without internet for 24 h the app locks until it's online again. Signed out, the round buttons don't work."), out);
+        ((LinearLayout.LayoutParams) out.getLayoutParams()).topMargin = ui.dp(10);
+        box.addView(p);
+        return box;
     }
 
     // ---- ❓ Help: the flows, drawn step by step, and every button ------------------------
 
     private static final int PAGE1 = 0xFF1565C0, PAGE2 = 0xFF00897B, PAGE3 = 0xFF6A2C91, PAGE4 = 0xFFC62828;
 
+    private View helpTab() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(helpGuide());
+        return scroll;
+    }
+
     private View helpGuide() {
         LinearLayout h = new LinearLayout(this);
         h.setOrientation(LinearLayout.VERTICAL);
-        h.setPadding(0, dp(4), 0, dp(24));
+        h.setPadding(0, ui.dp(6), 0, ui.dp(32));
 
         LinearLayout start = new LinearLayout(this);
         start.setOrientation(LinearLayout.VERTICAL);
-        start.addView(numbered(1, "Turn A11y Inspector on in Accessibility (the chip at the top of this app)."));
+        start.addView(numbered(1, "Turn Gowtham on in Accessibility (the chip at the top of this app)."));
         start.addView(numbered(2, "⚙ Settings → 🤖 Auto flow: choose page 2's option, date and slot (or 📅 Book on page 2)."));
         start.addView(numbered(3, "Open the TTD app. The round buttons float at the side - drag them anywhere."));
         start.addView(numbered(4, "On the sevaks list, long-press 🤖 once: \"this is page 1\" (locked - Back never goes past it)."));
@@ -630,6 +809,15 @@ public class MainActivity extends Activity {
         flow.addView(flowStep(PAGE4, "Page 4 · Confirm", "Confirm is pressed the moment it shows"));
         flow.addView(note("Rows Tick couldn't add: back to page 1, deleted, forward - by itself.\n■ Stop (tap Go while it runs) or a step that fails: do that step by hand, then tap ▶ Go again - it goes on from the page you're on."));
         h.addView(card("🤖 A booking, start to end", 0xFF37474F, flow));
+
+        LinearLayout fast = new LinearLayout(this);
+        fast.setOrientation(LinearLayout.VERTICAL);
+        fast.addView(note("⚡ ticks every empty box on page 3 straight after the other, without clearing pop-ups between them:"));
+        fast.addView(flowStep(PAGE3, "Page 3 · tap ⚡", "box by box, each read until it shows ☑ (up to 3 rounds for the ones that didn't)"));
+        fast.addView(flowArrow());
+        fast.addView(flowStep(PAGE3, "Then, by itself", "the pop-ups cleared; every box still ☑ → Continue, then Confirm. A sevak not added → back, deleted, forward, Confirm"));
+        fast.addView(note("✋ Long-press ⚡: every box clicked at once, then the same finish. Its speed: ⚙ Settings → ⚡ Fast tick. The full report: 📋 Report → ⚡ Full report."));
+        h.addView(card("⚡ Fast tick", 0xFFEF6C00, fast));
 
         LinearLayout manual = new LinearLayout(this);
         manual.setOrientation(LinearLayout.VERTICAL);
@@ -681,6 +869,9 @@ public class MainActivity extends Activity {
         buttons.addView(buttonHelp(0x6A2C91, "☑", "Tick", "page 3",
                 "MANUAL - ticks every sevak and clears the pop-up after each; rows it couldn't add go in the red ❌ box. Tap again: stop",
                 "AUTOMATIC - ticks, then rows not added → back to page 1, delete them, forward to page 4 by itself"));
+        buttons.addView(buttonHelp(0xEF6C00, "⚡", "Fast", "page 3",
+                "ticks every empty box one after another, then clears the pop-ups and presses Continue → Confirm (a sevak not added: back, delete, forward)",
+                "every box clicked at once, then the same finish"));
         buttons.addView(buttonHelp(0xE65100, "✖", "Clear", "any page",
                 "closes the pop-ups on the screen now",
                 "Auto-clear on / off (thick green ring = on): every new pop-up closed by itself"));
@@ -708,50 +899,67 @@ public class MainActivity extends Activity {
         screen.setOrientation(LinearLayout.VERTICAL);
         screen.addView(note("📍 Page 1-4 - the pill at the top: which page is open (🧪 TEST in test mode)."));
         screen.addView(note("❌ Not added - the red box: the rows Tick couldn't add, numbered as they will be after each delete."));
+        screen.addView(note("🕒 The clock - internet time, the same on every phone (✓ checked)."));
         h.addView(card("👀 On the screen", 0xFF1565C0, screen));
 
         LinearLayout problem = new LinearLayout(this);
         problem.setOrientation(LinearLayout.VERTICAL);
         problem.addView(numbered(1, "Right after it goes wrong: open this app → 📋 Report."));
-        problem.addView(numbered(2, "Share that report (Book, Tick, Delete or Auto retry)."));
+        problem.addView(numbered(2, "Share that report (Book, Tick, Delete or Auto retry) - or ⚡ Full report after ⚡."));
         problem.addView(numbered(3, "On a page that looks wrong: long-press 🔍 for a deep scan and send it with its screenshot."));
         h.addView(card("🛠 Something wrong?", 0xFF455A64, problem));
         return h;
+    }
+
+    /** A titled card in the Help tab: a coloured bar and its title, then the content. */
+    private View card(String title, int colour, View content) {
+        LinearLayout c = ui.cardBox();
+        c.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        View bar = new View(this);
+        bar.setBackground(ui.round(colour | 0xFF000000, 2));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ui.dp(4), ui.dp(20));
+        blp.rightMargin = ui.dp(10);
+        head.addView(bar, blp);
+        TextView t = ui.text(title, 17, ui.text, true);
+        head.addView(t);
+        head.setPadding(0, 0, 0, ui.dp(8));
+        c.addView(head);
+        c.addView(content);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(ui.dp(16), ui.dp(12), ui.dp(16), 0);
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    private TextView note(String text) {
+        TextView t = ui.text(text, 14, ui.text2, false);
+        t.setPadding(0, ui.dp(4), 0, ui.dp(4));
+        return t;
     }
 
     /** A page of a flow: its coloured pill and what happens there. */
     private View flowStep(int colour, String page, String what) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);
-        r.setPadding(dp(12), dp(8), dp(12), dp(9));
+        r.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(10));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
-        bg.setColor((colour & 0x00FFFFFF) | 0x1F000000);
-        bg.setStroke(dp(1), (colour & 0x00FFFFFF) | 0x66000000);
+        bg.setCornerRadius(ui.dp(14));
+        bg.setColor((colour & 0x00FFFFFF) | (ui.dark ? 0x33000000 : 0x14000000));
+        bg.setStroke(ui.dp(1), (colour & 0x00FFFFFF) | (ui.dark ? 0x80000000 : 0x55000000));
         r.setBackground(bg);
-        TextView p = new TextView(this);
-        p.setText(page);
-        p.setTextColor(Color.WHITE);
-        p.setTypeface(Typeface.DEFAULT_BOLD);
-        p.setTextSize(12);
-        p.setPadding(dp(9), dp(3), dp(9), dp(3));
-        GradientDrawable pill = new GradientDrawable();
-        pill.setCornerRadius(dp(10));
-        pill.setColor(colour | 0xFF000000);
-        p.setBackground(pill);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        r.addView(p, plp);
-        TextView w = new TextView(this);
-        w.setText(what);
-        w.setTextColor(0xFF22262A);
-        w.setTextSize(13);
-        w.setLineSpacing(dp(2), 1f);
-        w.setPadding(dp(2), dp(5), 0, 0);
+        TextView p = ui.text(page, 12.5f, Color.WHITE, true);
+        p.setPadding(ui.dp(9), ui.dp(3), ui.dp(9), ui.dp(3));
+        p.setBackground(ui.round(colour | 0xFF000000, 10));
+        r.addView(p, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView w = ui.text(what, 14, ui.text, false);
+        w.setPadding(ui.dp(2), ui.dp(6), 0, 0);
         r.addView(w);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(4);
+        lp.topMargin = ui.dp(4);
         r.setLayoutParams(lp);
         return r;
     }
@@ -762,36 +970,24 @@ public class MainActivity extends Activity {
 
     /** ↓ between two steps, with what takes it there ("Back"). */
     private View flowArrow(String how) {
-        TextView a = new TextView(this);
-        a.setText(how == null ? "↓" : "↓  " + how);
-        a.setTextColor(0xFF5F6368);
-        a.setTypeface(Typeface.DEFAULT_BOLD);
-        a.setTextSize(15);
-        a.setPadding(dp(22), dp(2), 0, 0);
+        TextView a = ui.text(how == null ? "↓" : "↓  " + how, 15, ui.text2, true);
+        a.setPadding(ui.dp(22), ui.dp(2), 0, 0);
         return a;
     }
 
     /** "1  Turn it on ..." - a numbered step. */
     private View numbered(int n, String text) {
         LinearLayout r = new LinearLayout(this);
-        r.setPadding(0, dp(6), 0, dp(2));
-        TextView num = new TextView(this);
-        num.setText(String.valueOf(n));
-        num.setTextColor(Color.WHITE);
-        num.setTypeface(Typeface.DEFAULT_BOLD);
-        num.setTextSize(12);
+        r.setPadding(0, ui.dp(6), 0, ui.dp(3));
+        TextView num = ui.text(String.valueOf(n), 12.5f, Color.WHITE, true);
         num.setGravity(Gravity.CENTER);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(GREEN);
+        bg.setColor(ui.accent);
         num.setBackground(bg);
-        r.addView(num, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextColor(0xFF22262A);
-        t.setTextSize(13);
-        t.setLineSpacing(dp(2), 1f);
-        t.setPadding(dp(10), dp(2), 0, 0);
+        r.addView(num, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
+        TextView t = ui.text(text, 14.5f, ui.text, false);
+        t.setPadding(ui.dp(12), ui.dp(1), 0, 0);
         r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         return r;
     }
@@ -799,94 +995,25 @@ public class MainActivity extends Activity {
     /** A round button as it floats on the screen, with where it works, its tap and its long-press. */
     private View buttonHelp(int colour, String icon, String name, String where, String tap, String longPress) {
         LinearLayout r = new LinearLayout(this);
-        r.setPadding(0, dp(10), 0, dp(8));
-        TextView b = new TextView(this);
+        r.setPadding(0, ui.dp(10), 0, ui.dp(8));
+        TextView b = new Glass.RoundText(this);
         b.setText(icon + "\n" + name);
         b.setTextColor(Color.WHITE);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextSize(10.5f);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        b.setLineSpacing(0, 0.9f);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(Glass.button(colour, getResources().getDisplayMetrics().density));
-        r.addView(b, new LinearLayout.LayoutParams(dp(58), dp(58)));
+        b.setBackground(Glass.button(colour, ui.density));
+        r.addView(b, new LinearLayout.LayoutParams(ui.dp(58), ui.dp(58)));
         LinearLayout text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
-        text.setPadding(dp(12), 0, 0, 0);
-        TextView title = new TextView(this);
-        title.setText(name + "  ·  " + where);
-        title.setTextColor(colour | 0xFF000000);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextSize(14);
+        text.setPadding(ui.dp(12), 0, 0, 0);
+        TextView title = ui.text(name + "  ·  " + where, 15, ui.dark ? Glass.lighten(colour & 0xFFFFFF) | 0xFF000000 : colour | 0xFF000000, true);
         text.addView(title);
         text.addView(note("👆 Tap: " + tap));
         if (longPress != null) text.addView(note("✋ Long-press: " + longPress));
         r.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         return r;
-    }
-
-
-    /** A chip turning a setting (on until turned off) on / off. */
-    private TextView settingChip(android.content.SharedPreferences sp, String key, String name, String spoken) {
-        return settingChip(sp, key, name, spoken, true);
-    }
-
-    private TextView settingChip(android.content.SharedPreferences sp, String key, String name, String spoken,
-                                 boolean byDefault) {
-        TextView chip = new TextView(this);
-        chip.setTypeface(Typeface.DEFAULT_BOLD);
-        chip.setTextSize(13);
-        chip.setPadding(dp(12), dp(7), dp(12), dp(7));
-        Runnable paint = () -> {
-            boolean on = sp.getBoolean(key, byDefault);
-            chip.setText((on ? "✓ " : "") + name);
-            chip.setTextColor(on ? Color.WHITE : GREEN);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(18));
-            bg.setColor(on ? GREEN : CHIP_OFF);
-            chip.setBackground(bg);
-            chip.setContentDescription(spoken + (on ? ", on" : ", off"));
-        };
-        paint.run();
-        chip.setOnClickListener(v -> {
-            sp.edit().putBoolean(key, !sp.getBoolean(key, byDefault)).apply();
-            paint.run();
-        });
-        return chip;
-    }
-
-    /** ⚡'s ticking speed: tap to go through Fastest → Fast → Medium → Slow (a pause before each next box). */
-    private TextView fastSpeedChip(android.content.SharedPreferences sp) {
-        TextView chip = new TextView(this);
-        chip.setTypeface(Typeface.DEFAULT_BOLD);
-        chip.setTextSize(13);
-        chip.setPadding(dp(12), dp(7), dp(12), dp(7));
-        Runnable paint = () -> {
-            long gap = sp.getLong("fast_gap_ms", 0);
-            int i = 0;
-            for (int k = 0; k < FastTick.GAPS.length; k++) if (FastTick.GAPS[k] == gap) i = k;
-            chip.setText("⚡ speed: " + FastTick.GAP_NAMES[i] + (gap == 0 ? "" : " (" + gap + " ms pause per box)"));
-            chip.setTextColor(Color.WHITE);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(18));
-            bg.setColor(GREEN);
-            chip.setBackground(bg);
-            chip.setContentDescription("Fast tick speed " + FastTick.GAP_NAMES[i]);
-        };
-        paint.run();
-        chip.setOnClickListener(v -> {
-            long gap = sp.getLong("fast_gap_ms", 0);
-            int i = 0;
-            for (int k = 0; k < FastTick.GAPS.length; k++) if (FastTick.GAPS[k] == gap) i = k;
-            sp.edit().putLong("fast_gap_ms", FastTick.GAPS[(i + 1) % FastTick.GAPS.length]).apply();
-            paint.run();
-        });
-        return chip;
-    }
-
-    private LinearLayout.LayoutParams chipLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = dp(10);
-        return lp;
     }
 
     // ---- 🔒 Sign in (Supabase) --------------------------------------------------------------
@@ -896,56 +1023,73 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_VERTICAL);
-        page.setBackground(Glass.wallpaper());
-        page.setPadding(dp(20), dp(24), dp(20), dp(24));
+        page.setPadding(ui.dp(20), ui.dp(24), ui.dp(20), ui.dp(24));
 
-        TextView title = new TextView(this);
-        title.setText(R.string.app_name);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(24);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView logo = ui.text("G", 30, Color.WHITE, true);
+        logo.setGravity(Gravity.CENTER);
+        GradientDrawable lg = new GradientDrawable();
+        lg.setShape(GradientDrawable.OVAL);
+        lg.setColor(0x33FFFFFF);
+        lg.setStroke(ui.dp(2), 0x99FFFFFF);
+        logo.setBackground(lg);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ui.dp(72), ui.dp(72));
+        llp.gravity = Gravity.CENTER_HORIZONTAL;
+        page.addView(logo, llp);
+        TextView title = ui.text("Gowtham", 28, Color.WHITE, true);
         title.setGravity(Gravity.CENTER);
+        title.setPadding(0, ui.dp(12), 0, 0);
         page.addView(title);
-        TextView sub = new TextView(this);
-        sub.setText("🔒 Sign in to use the app");
-        sub.setTextColor(0xDDFFFFFF);
-        sub.setTextSize(14);
+        TextView sub = ui.text("🔒 Sign in to use the app", 15, 0xDDFFFFFF, false);
         sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, dp(4), 0, dp(18));
+        sub.setPadding(0, ui.dp(4), 0, ui.dp(22));
         page.addView(sub);
 
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(18), dp(18), dp(18), dp(18));
-        box.setBackground(Glass.lightCard(getResources().getDisplayMetrics().density));
-        box.setElevation(dp(4));
-        EditText email = field("Email", android.text.InputType.TYPE_CLASS_TEXT
+        LinearLayout box = ui.cardBox();
+        box.setPadding(ui.dp(18), ui.dp(20), ui.dp(18), ui.dp(18));
+        box.setElevation(ui.dp(6));
+        box.addView(fieldLabel("Email"));
+        EditText email = field("you@example.com", android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         email.setText(Auth.email(this));
-        EditText password = field("Password", android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         box.addView(email);
+        box.addView(fieldLabel("Password"));
+        EditText password = field("At least 6 characters", android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setTypeface(Typeface.DEFAULT); // not the password fields' typewriter letters
         box.addView(password);
-        TextView message = new TextView(this);
-        message.setTextSize(13);
-        message.setPadding(dp(2), dp(8), dp(2), dp(4));
+        TextView show = ui.text("Show password", 13.5f, ui.accent, true);
+        show.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(4));
+        boolean[] shown = {false};
+        show.setOnClickListener(v -> {
+            shown[0] = !shown[0];
+            int at = password.getSelectionEnd();
+            password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | (shown[0]
+                    ? android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    : android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            password.setTypeface(Typeface.DEFAULT);
+            password.setSelection(Math.max(0, Math.min(at, password.getText().length())));
+            show.setText(shown[0] ? "Hide password" : "Show password");
+        });
+        box.addView(show);
+        TextView message = ui.text("", 13.5f, ui.text, false);
+        message.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6));
         box.addView(message);
 
-        TextView signIn = bigButton("Sign in");
-        box.addView(signIn);
-        LinearLayout more = new LinearLayout(this);
-        more.setPadding(0, dp(12), 0, 0);
-        more.setGravity(Gravity.CENTER);
-        View create = pill("Create account", null);
-        View forgot = pill("Forgot password?", null);
-        more.addView(create);
-        more.addView(forgot);
+        TextView signIn = ui.primary("Sign in");
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = ui.dp(4);
+        box.addView(signIn, slp);
+        TextView create = ui.tonal("Create account");
+        TextView forgot = ui.tonal("Forgot password?");
+        LinearLayout more = ui.buttonRow(create, forgot);
+        more.setPadding(0, ui.dp(12), 0, 0);
         box.addView(more);
         page.addView(box);
 
         java.util.function.Consumer<String> say = (text) -> {
             message.setText(text);
-            message.setTextColor(0xFF22262A);
+            message.setTextColor(ui.text);
         };
         java.util.function.Consumer<Auth.Result> after = r -> {
             signIn.setEnabled(true);
@@ -953,14 +1097,14 @@ public class MainActivity extends Activity {
             if (r.ok && Auth.hasSession(this) && License.enforced() && !License.ok(this)) {
                 // Signed in with Supabase: now this phone's licence.
                 message.setText("Checking your licence…");
-                message.setTextColor(0xFF22262A);
+                message.setTextColor(ui.text);
                 License.renew(this, got -> {
                     if (got && Auth.signedIn(this)) {
                         recreate();
                     } else {
                         String why = License.lastError(this);
                         message.setText(why.isEmpty() ? "No licence - connect to the internet and sign in again" : why);
-                        message.setTextColor(0xFFC62828);
+                        message.setTextColor(ui.red);
                         if (!why.isEmpty()) Auth.signOut(this);
                     }
                 });
@@ -972,18 +1116,18 @@ public class MainActivity extends Activity {
                 return;
             }
             message.setText(r.message);
-            message.setTextColor(r.ok ? GREEN : 0xFFC62828);
+            message.setTextColor(r.ok ? ui.green : ui.red);
         };
         java.util.function.BooleanSupplier check = () -> {
             String e = email.getText().toString().trim();
             if (!e.contains("@") || e.length() < 5) {
                 message.setText("Type your email");
-                message.setTextColor(0xFFC62828);
+                message.setTextColor(ui.red);
                 return false;
             }
             if (password.getText().length() < 6) {
                 message.setText("The password needs at least 6 characters");
-                message.setTextColor(0xFFC62828);
+                message.setTextColor(ui.red);
                 return false;
             }
             signIn.setEnabled(false);
@@ -1001,7 +1145,7 @@ public class MainActivity extends Activity {
             String e = email.getText().toString().trim();
             if (!e.contains("@")) {
                 message.setText("Type your email first");
-                message.setTextColor(0xFFC62828);
+                message.setTextColor(ui.red);
                 return;
             }
             say.accept("Please wait…");
@@ -1010,7 +1154,7 @@ public class MainActivity extends Activity {
         if (Auth.offlineTooLong(this)) {
             // Signed in, but not checked online for 24 h: checked now - opens the moment it answers.
             message.setText("🔒 Not checked online for 24 h - checking your account (needs internet)…");
-            message.setTextColor(0xFF22262A);
+            message.setTextColor(ui.text);
             Auth.check(this, ok -> {
                 if (ok) {
                     recreate();
@@ -1018,21 +1162,28 @@ public class MainActivity extends Activity {
                     message.setText(Auth.hasSession(this)
                             ? "🔒 Offline - connect to the internet and reopen the app (or sign in again)"
                             : "Signed out - sign in again");
-                    message.setTextColor(0xFFC62828);
+                    message.setTextColor(ui.red);
                 }
             });
         }
         if (!Auth.configured()) {
             message.setText("Sign-in isn't set up in this build (the Supabase URL and key are missing).");
-            message.setTextColor(0xFFC62828);
+            message.setTextColor(ui.red);
             signIn.setEnabled(false);
             signIn.setAlpha(0.5f);
         }
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackground(Glass.wallpaper());
+        scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, ui.wash));
         scroll.addView(page);
+        insets(scroll, null, 0);
         return scroll;
+    }
+
+    private TextView fieldLabel(String s) {
+        TextView t = ui.text(s, 13, ui.text2, true);
+        t.setPadding(ui.dp(2), 0, 0, ui.dp(6));
+        return t;
     }
 
     private EditText field(String hint, int type) {
@@ -1040,124 +1191,18 @@ public class MainActivity extends Activity {
         e.setHint(hint);
         e.setInputType(type);
         e.setSingleLine(true);
-        e.setTextSize(16);
-        e.setTextColor(0xFF22262A);
-        e.setHintTextColor(0xFF8A8F98);
-        e.setPadding(dp(14), dp(12), dp(14), dp(12));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(12));
-        bg.setColor(0xFFFFFFFF);
-        bg.setStroke(dp(1), 0x335856D6);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        e.setTextColor(ui.text);
+        e.setHintTextColor(ui.text2);
+        e.setPadding(ui.dp(14), ui.dp(13), ui.dp(14), ui.dp(13));
+        GradientDrawable bg = ui.round(ui.field, 12);
+        bg.setStroke(ui.dp(1), ui.dark ? 0x33FFFFFF : 0x1F000000);
         e.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(10);
+        lp.bottomMargin = ui.dp(12);
         e.setLayoutParams(lp);
         return e;
-    }
-
-    private TextView bigButton(String label) {
-        TextView b = new TextView(this);
-        b.setText(label);
-        b.setTextColor(Color.WHITE);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextSize(16);
-        b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(16), dp(13), dp(16), dp(13));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
-        bg.setColor(GREEN);
-        b.setBackground(bg);
-        b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        return b;
-    }
-
-    /** Settings: who is signed in, and Sign out. */
-    private View account() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        String who = Auth.email(this);
-        box.addView(note("Signed in" + (who.isEmpty() ? "" : " as " + who) + ". Checked with Supabase every 15 min"
-                + (License.enforced() ? " (and this phone's licence renewed daily)" : "")
-                + "; without internet for 24 h the app locks until it's online again. Signed out, the round buttons don't work."));
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, dp(6), 0, 0);
-        row.addView(pill("Sign out", v -> {
-            Auth.signOut(this);
-            Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show();
-            recreate();
-        }));
-        box.addView(row);
-        return box;
-    }
-
-    private TextView ledgerText;
-
-    /** Who is to be deleted and what became of each: kept on the phone, shown here. */
-    private View deleteList() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        ledgerText = note(DeleteLedger.text(DeleteLedger.load(this)));
-        box.addView(ledgerText);
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, dp(6), 0, 0);
-        row.addView(pill("Refresh", v -> ledgerText.setText(DeleteLedger.text(DeleteLedger.load(this)))));
-        row.addView(pill("Clear list", v -> {
-            DeleteLedger.clear(this);
-            ledgerText.setText(DeleteLedger.text(DeleteLedger.load(this)));
-            Toast.makeText(this, "Delete list cleared", Toast.LENGTH_SHORT).show();
-        }));
-        box.addView(row);
-        return box;
-    }
-
-    /** ⬆ This build's number, and a button that checks for a newer one and installs it. */
-    private View updates() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(note(Updater.enabled()
-                ? "This is build " + Updater.current() + ". Tap to look for a newer build - it downloads and installs here."
-                : "This build (" + Updater.current() + ") wasn't made for in-app updates."));
-        if (!Updater.enabled()) return box;
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, dp(6), 0, 0);
-        row.addView(pill("Check for update", v -> {
-            Toast.makeText(this, "Looking for a newer build…", Toast.LENGTH_SHORT).show();
-            Updater.latest(n -> {
-                if (n < 0) {
-                    Toast.makeText(this, "Couldn't check - connect to the internet and try again", Toast.LENGTH_LONG).show();
-                } else if (n <= Updater.current()) {
-                    Toast.makeText(this, "You have the newest build (" + Updater.current() + ")", Toast.LENGTH_LONG).show();
-                } else {
-                    Toast.makeText(this, "Build " + n + " found - updating", Toast.LENGTH_SHORT).show();
-                    Updater.install(this, m -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
-                }
-            });
-        }));
-        box.addView(row);
-        return box;
-    }
-
-    private View pill(String label, View.OnClickListener onClick) {
-        TextView b = new TextView(this);
-        b.setText(label);
-        b.setTextColor(GREEN);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(16), dp(9), dp(16), dp(9));
-        // A white glass pill: readable on the wash and inside the cards.
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(20));
-        bg.setColor(0xE6FFFFFF);
-        bg.setStroke(dp(1), 0xFFFFFFFF);
-        b.setBackground(bg);
-        if (onClick != null) b.setOnClickListener(onClick);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = dp(10);
-        b.setLayoutParams(lp);
-        return b;
     }
 
     private boolean serviceOn() {
@@ -1170,9 +1215,5 @@ public class MainActivity extends Activity {
             if (split.next().startsWith(getPackageName() + "/")) return true;
         }
         return false;
-    }
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }

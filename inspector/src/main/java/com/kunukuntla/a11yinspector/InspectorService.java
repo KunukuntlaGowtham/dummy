@@ -284,7 +284,7 @@ public class InspectorService extends AccessibilityService {
 
     @SuppressLint("ClickableViewAccessibility")
     private void showButton() {
-        button = new TextView(this);
+        button = new Glass.RoundText(this);
         button.setText("🔍\nScan");
         button.setTextColor(Color.WHITE);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
@@ -782,9 +782,7 @@ public class InspectorService extends AccessibilityService {
         boolean on = AutoFlow.enabled(this);
         autoButton.setText(on ? "🤖\nOn" : "🤖\nAuto");
         autoButton.setContentDescription(on ? "Auto on" : "Auto off");
-        GradientDrawable bg = (GradientDrawable) autoButton.getBackground();
-        bg.setStroke(on ? dp(3) : Math.round(1.5f * getResources().getDisplayMetrics().density),
-                on ? 0xFF34C759 : 0x99FFFFFF);
+        Glass.ring((GradientDrawable) autoButton.getBackground(), on, getResources().getDisplayMetrics().density);
     }
 
     // ---- 👁 Watch: the red box follows the ticks you make by hand on page 3 ----------------
@@ -822,9 +820,7 @@ public class InspectorService extends AccessibilityService {
         if (watchButton == null) return;
         watchButton.setText(watching ? "👁\nOn" : "👁\nWatch");
         watchButton.setContentDescription(watching ? "Watch on" : "Watch off");
-        GradientDrawable bg = (GradientDrawable) watchButton.getBackground();
-        bg.setStroke(watching ? dp(3) : Math.round(1.5f * getResources().getDisplayMetrics().density),
-                watching ? 0xFF34C759 : 0x99FFFFFF);
+        Glass.ring((GradientDrawable) watchButton.getBackground(), watching, getResources().getDisplayMetrics().density);
     }
 
     /**
@@ -1405,6 +1401,10 @@ public class InspectorService extends AccessibilityService {
     private static final int BUTTON_STEP = 76;
 
     static final String[] SHOWN_KEYS = {"scan", "tick", "clear", "book", "go", "auto", "report", "delete", "watch"};
+    /** Each one's name, icon and colour, as its round button has them (the app's ⚙ Settings shows them). */
+    static final String[] SHOWN_NAMES = {"Scan", "Tick", "Clear", "Book", "Go", "Auto", "Report", "Delete", "Watch"};
+    static final String[] SHOWN_ICONS = {"🔍", "☑", "✖", "📅", "▶", "🤖", "📋", "🗑", "👁"};
+    static final int[] SHOWN_COLOURS = {0x2E7D32, 0x6A2C91, 0xE65100, 0x1565C0, 0x00897B, 0x37474F, 0x455A64, 0xC62828, 0x5D4037};
 
     /** Shown until you choose otherwise: only ☑ Tick, 🤖 Auto and 🗑 Delete (the others are in Settings). */
     static boolean shownDefault(String key) {
@@ -2195,14 +2195,12 @@ public class InspectorService extends AccessibilityService {
             autoPressed = 0;
             autoLastKey = "";
             clearButton.setText("✖\nAuto");
-            GradientDrawable bg = (GradientDrawable) clearButton.getBackground();
-            bg.setStroke(dp(3), 0xFF34C759);
+            Glass.ring((GradientDrawable) clearButton.getBackground(), true, getResources().getDisplayMetrics().density);
             Toast.makeText(this, "Auto-clear ON: the OK of every new pop-up is pressed. Long-press again to stop.",
                     Toast.LENGTH_LONG).show();
         } else {
             clearButton.setText("✖\nClear");
-            GradientDrawable bg = (GradientDrawable) clearButton.getBackground();
-            bg.setStroke(Math.round(1.5f * getResources().getDisplayMetrics().density), 0x99FFFFFF);
+            Glass.ring((GradientDrawable) clearButton.getBackground(), false, getResources().getDisplayMetrics().density);
             Toast.makeText(this, "Auto-clear OFF - " + autoPressed + " pop-up(s) cleared", Toast.LENGTH_SHORT).show();
         }
     }
@@ -2325,7 +2323,7 @@ public class InspectorService extends AccessibilityService {
     @SuppressLint("ClickableViewAccessibility")
     private TextView floating(String label, int colour, int yDp, View.OnClickListener onTap,
                               View.OnClickListener onLong) {
-        TextView b = new TextView(this);
+        TextView b = new Glass.RoundText(this);
         b.setText(label);
         b.setTextColor(Color.WHITE);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);

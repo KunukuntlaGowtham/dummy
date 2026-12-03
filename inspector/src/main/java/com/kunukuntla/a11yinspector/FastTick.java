@@ -108,7 +108,7 @@ final class FastTick {
         WindowManager wm = service.getSystemService(WindowManager.class);
         float d = service.getResources().getDisplayMetrics().density;
         android.util.DisplayMetrics dm = service.getResources().getDisplayMetrics();
-        TextView b = new TextView(service);
+        TextView b = new Glass.RoundText(service);
         b.setText("⚡\nFast");
         b.setTextColor(Color.WHITE);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
