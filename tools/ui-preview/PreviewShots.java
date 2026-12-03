@@ -186,7 +186,19 @@ public class PreviewShots {
         }
     }
 
-    /** The intro, a few moments in (frames only advance as the clock is moved on). */
+    /** One frame of the window, made small (for the animated GIF). */
+    static void frame(View v, String name, int outW) throws Exception {
+        v.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, W, H);
+        Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(b);
+        cv.drawColor(0xFF000000);
+        v.draw(cv);
+        save(Bitmap.createScaledBitmap(b, outW, Math.round(H * outW / (float) W), true), name);
+    }
+
+    /** The intro, frame by frame (the frame clock paused, moved on 16 ms at a time): small frames for a GIF, and some big ones. */
     @Test
     public void intro() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
@@ -197,13 +209,19 @@ public class PreviewShots {
         org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16));
         try {
             Activity a = open();
-            int at = 0;
-            for (int ms : new int[] {350, 900, 1500, 2100}) {
-                for (int t = at; t < ms; t += 16) {
-                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16));
+            View decor = a.getWindow().getDecorView();
+            int[] keys = {300, 800, 1300, 1900, 2600, 3050};
+            int key = 0, next = 0, k = 0;
+            for (int t = 0; t <= 3700; t += 16) {
+                if (t >= next) {
+                    frame(decor, String.format(java.util.Locale.ROOT, "g-%03d", k++), 360);
+                    next += 66;
                 }
-                at = ms;
-                shot(a.getWindow().getDecorView(), W, H, "i-intro-" + ms);
+                if (key < keys.length && t >= keys[key]) {
+                    shot(decor, W, H, "i-intro-" + keys[key]);
+                    key++;
+                }
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16));
             }
         } finally {
             org.robolectric.shadows.ShadowChoreographer.setPaused(false);
