@@ -74,6 +74,8 @@ final class Intro {
     private static final long CONCH_AT = 250, OPEN = (long) Temple.OPEN_FROM, ART_SHOWN = 1300;
     /** The whole clock (ms). */
     private static final long CLOCK = 5900;
+    /** Marks the intro's layer (so a second one isn't put over a playing one). */
+    private static final String TAG = "gowtham-intro";
 
     private Intro() {
     }
@@ -84,12 +86,15 @@ final class Intro {
      */
     static void play(Activity a, Ui ui, View land) {
         if (!ValueAnimator.areAnimatorsEnabled()) return; // animations off on this phone: no opening
+        View content = a.findViewById(android.R.id.content);
+        if (content != null && content.findViewWithTag(TAG) != null) return; // already playing
         Context c = a;
         boolean soundOn = a.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("intro_bell", true);
         Bell.Track sound = soundOn ? new Bell.Track(c, (int) CONCH_AT, (int) OPEN, (int) Temple.Darshan.AARTI_FROM,
                 (int) Temple.Darshan.AARTI_TO, (int) (LEAVE_AT + LAND_MS)) : null;
 
         FrameLayout overlay = new FrameLayout(c);
+        overlay.setTag(TAG);
         overlay.setBackgroundColor(0xFF03030A);
         overlay.setClickable(true); // nothing under it is pressed meanwhile
         overlay.setContentDescription("Gowtham");
