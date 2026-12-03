@@ -292,7 +292,7 @@ public class InspectorService extends AccessibilityService {
     private void showButton() {
         button = new Glass.RoundText(this);
         button.setText("🔍\nScan");
-        button.setTextColor(Color.WHITE);
+        button.setTextColor(Glass.INK);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         button.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         button.setLineSpacing(0, 0.9f);
@@ -789,7 +789,7 @@ public class InspectorService extends AccessibilityService {
         boolean on = AutoFlow.enabled(this);
         autoButton.setText(on ? "🤖\nOn" : "🤖\nAuto");
         autoButton.setContentDescription(on ? "Auto on" : "Auto off");
-        Glass.ring((GradientDrawable) autoButton.getBackground(), on, getResources().getDisplayMetrics().density);
+        Glass.mode(autoButton, on, getResources().getDisplayMetrics().density);
     }
 
     // ---- 👁 Watch: the red box follows the ticks you make by hand on page 3 ----------------
@@ -827,7 +827,7 @@ public class InspectorService extends AccessibilityService {
         if (watchButton == null) return;
         watchButton.setText(watching ? "👁\nOn" : "👁\nWatch");
         watchButton.setContentDescription(watching ? "Watch on" : "Watch off");
-        Glass.ring((GradientDrawable) watchButton.getBackground(), watching, getResources().getDisplayMetrics().density);
+        Glass.mode(watchButton, watching, getResources().getDisplayMetrics().density);
     }
 
     /**
@@ -2216,12 +2216,12 @@ public class InspectorService extends AccessibilityService {
             autoPressed = 0;
             autoLastKey = "";
             clearButton.setText("✖\nAuto");
-            Glass.ring((GradientDrawable) clearButton.getBackground(), true, getResources().getDisplayMetrics().density);
+            Glass.mode(clearButton, true, getResources().getDisplayMetrics().density);
             Toast.makeText(this, "Auto-clear ON: the OK of every new pop-up is pressed. Long-press again to stop.",
                     Toast.LENGTH_LONG).show();
         } else {
             clearButton.setText("✖\nClear");
-            Glass.ring((GradientDrawable) clearButton.getBackground(), false, getResources().getDisplayMetrics().density);
+            Glass.mode(clearButton, false, getResources().getDisplayMetrics().density);
             Toast.makeText(this, "Auto-clear OFF - " + autoPressed + " pop-up(s) cleared", Toast.LENGTH_SHORT).show();
         }
     }
@@ -2346,7 +2346,7 @@ public class InspectorService extends AccessibilityService {
                               View.OnClickListener onLong) {
         TextView b = new Glass.RoundText(this);
         b.setText(label);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(Glass.INK);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         b.setLineSpacing(0, 0.9f);
