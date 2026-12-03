@@ -193,7 +193,20 @@ public class PreviewShots {
         signedIn(app);
         phone(app, true);
         app.getSharedPreferences("settings", 0).edit().putBoolean("show_intro", true).putInt("open_tab", 0).commit();
-        Activity a = open();
+        ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class);
+        ac.create();
+        Activity first = ac.get();
+        android.view.ViewGroup c0 = first.findViewById(android.R.id.content);
+        System.out.println("INTRO-DIAG after create: children=" + c0.getChildCount());
+        ac.start();
+        System.out.println("INTRO-DIAG after start: children=" + c0.getChildCount() + " same=" + (ac.get() == first));
+        ac.postCreate(null);
+        ac.resume();
+        System.out.println("INTRO-DIAG after resume: children=" + c0.getChildCount() + " same=" + (ac.get() == first)
+                + " finishing=" + first.isFinishing() + " destroyed=" + first.isDestroyed());
+        ac.visible();
+        System.out.println("INTRO-DIAG after visible: children=" + c0.getChildCount() + " same=" + (ac.get() == first));
+        Activity a = ac.get();
         android.view.ViewGroup content = a.findViewById(android.R.id.content);
         System.out.println("INTRO-DIAG children=" + content.getChildCount() + " durationScale="
                 + android.animation.ValueAnimator.getDurationScale());
