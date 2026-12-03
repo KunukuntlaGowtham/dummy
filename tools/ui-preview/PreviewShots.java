@@ -263,7 +263,7 @@ public class PreviewShots {
     static TextView round(Context c, String label, int colour) {
         TextView b = new Glass.RoundText(c);
         b.setText(label);
-        b.setTextColor(0xFFFFFFFF);
+        b.setTextColor(Glass.INK);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         b.setLineSpacing(0, 0.9f);
@@ -331,7 +331,7 @@ public class PreviewShots {
             TextView rb = round(c, labels[i], colours[i]);
             if (all[i].equals("auto") && keys.length > 3) {
                 rb.setText("🤖\nOn");
-                Glass.ring((android.graphics.drawable.GradientDrawable) rb.getBackground(), true, dm.density);
+                Glass.mode(rb, true, dm.density);
             }
             place(cv, rb, x, H - dp(c, 56) - dp(c, bottomMargin) - dp(c, step) * k, dp(c, 56), dp(c, 56));
             k++;
