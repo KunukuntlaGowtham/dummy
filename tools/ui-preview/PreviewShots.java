@@ -210,9 +210,9 @@ public class PreviewShots {
         try {
             Activity a = open();
             View decor = a.getWindow().getDecorView();
-            int[] keys = {350, 900, 1350, 1900, 2700, 3600};
+            int[] keys = {600, 1150, 1550, 1950, 2300, 2700, 3200, 3700, 4300, 5000};
             int key = 0, next = 0, k = 0;
-            for (int t = 0; t <= 4300; t += 16) {
+            for (int t = 0; t <= 5600; t += 16) {
                 if (t >= next) {
                     frame(decor, String.format(java.util.Locale.ROOT, "g-%03d", k++), 360);
                     next += 66;
