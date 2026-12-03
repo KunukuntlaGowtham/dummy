@@ -123,6 +123,8 @@ public class MainActivity extends Activity {
 
     private void bars() {
         Window w = getWindow();
+        // The window's decor made first: its insets controller is read from it (null before).
+        w.getDecorView();
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if (Build.VERSION.SDK_INT >= 30) {
             w.setDecorFitsSystemWindows(false);
