@@ -793,9 +793,9 @@ public class MainActivity extends Activity {
         s.addView(ui.group("🧪 Test mode", testMode(sp)));
         s.addView(ui.group("✨ App",
                 ui.switchRow(sp, "show_intro", true, "✨", 0xFFB81C, "Intro animation",
-                        "Dawn over the seven hills when the app starts - a tap skips it"),
-                ui.switchRow(sp, "intro_bell", true, "🔔", 0xFFB81C, "Intro bell",
-                        "A soft temple bell as the sun rises - never when the phone is silent, on vibrate or Do Not Disturb")));
+                        "A darshan at dawn on the seven hills when the app starts - the temple doors open, the aarti goes round - a tap skips it"),
+                ui.switchRow(sp, "intro_bell", true, "🔔", 0xFFB81C, "Intro sounds",
+                        "A conch at daybreak, the temple bell as the doors open, the aarti bell - never when the phone is silent, on vibrate or Do Not Disturb")));
         s.addView(ui.group("📱 Phone setup", phoneSetup()));
         s.addView(ui.group("⬆ Updates", updates()));
         s.addView(ui.group("👤 Account", account()));

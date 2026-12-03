@@ -8,20 +8,22 @@ import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 /**
- * 🔔 A temple bell for the intro, made here (no sound file): the strike of a bronze bell - its low
- * hum, its strike note, the minor third and fifth above, and the bright upper partials - each
- * dying away at its own pace, the strike note and the octave slightly doubled so the ring slowly
- * "breathes". Rung softly, and never when the phone is silent, on vibrate, on Do Not Disturb or
- * in a call, or when its media volume is off.
+ * 🔔 The intro's sounds, made here (no sound files): a conch (shankha) blown as the day breaks; the
+ * big temple bell as the sanctum doors open - its low hum, its strike note, the minor third and
+ * fifth above and the bright upper partials, each dying away at its own pace, the strike note and
+ * the octave slightly doubled so the ring slowly "breathes"; the small aarti bell rung all through
+ * the aarti; and a last soft bell. Played softly, and never when the phone is silent, on vibrate,
+ * on Do Not Disturb or in a call, or when its media volume is off.
  */
 final class Bell {
 
     private Bell() {
     }
 
-    /** {pitch (times the strike note), loudness, how fast it dies away (per second), twin's offset (Hz)}. */
+    /** The big bell: {pitch (times the strike note), loudness, how fast it dies away (per second), twin's offset (Hz)}. */
     private static final double[][] PARTIALS = {
             {0.5, 0.30, 0.8, 0},
             {1.0, 1.00, 1.2, 1.1},
@@ -35,36 +37,130 @@ final class Bell {
             {5.433, 0.08, 8.5, 0},
     };
 
-    /** The bell's sound: {@code seconds} of 16-bit samples at {@code rate} a second, strike note {@code note} Hz. */
+    /** The small aarti bell (bright, short): the same, for a hand bell of brass. */
+    private static final double[][] HAND = {
+            {1.0, 1.00, 5.5, 0.9},
+            {2.02, 0.55, 8.0, 0},
+            {2.74, 0.42, 9.5, 1.3},
+            {3.40, 0.30, 12.0, 0},
+            {4.37, 0.18, 16.0, 0},
+            {5.60, 0.10, 20.0, 0},
+    };
+
+    /** The big bell's sound: {@code seconds} of 16-bit samples at {@code rate} a second, strike note {@code note} Hz. */
     static short[] synth(int rate, double seconds, double note) {
-        int n = (int) Math.round(rate * seconds);
-        double[] buf = new double[n];
-        double peak = 1e-9;
-        double[] step = new double[PARTIALS.length], fade = new double[PARTIALS.length];
-        for (int k = 0; k < PARTIALS.length; k++) {
-            step[k] = 2 * Math.PI * note * PARTIALS[k][0] / rate;
-            fade[k] = Math.exp(-PARTIALS[k][2] / rate);
+        float[] mix = new float[(int) Math.round(rate * seconds)];
+        strike(mix, rate, 0, seconds, note, PARTIALS, 1.0);
+        return pcm(mix, rate);
+    }
+
+    /**
+     * The whole intro's sound, one track (times in ms from the intro's start): the conch from
+     * {@code conchAt}, the big bell at {@code bellAt}, the aarti bell from {@code aartiFrom} to
+     * {@code aartiTo}, the last soft bell at {@code lastAt}.
+     */
+    static short[] track(int rate, int conchAt, int bellAt, int aartiFrom, int aartiTo, int lastAt) {
+        float[] mix = new float[(int) Math.round(rate * (lastAt + 1500) / 1000.0)];
+        conch(mix, rate, conchAt / 1000.0, 1.6, 261.63, 0.55);
+        strike(mix, rate, bellAt / 1000.0, 3.2, 523.25, PARTIALS, 0.9);
+        // The aarti bell, rung by hand: about seven strokes a second, a little uneven, now harder, now softer.
+        java.util.Random rnd = new java.util.Random(9);
+        for (double t = aartiFrom / 1000.0; t < aartiTo / 1000.0; t += 0.13 + rnd.nextDouble() * 0.035) {
+            strike(mix, rate, t, 0.9, 1318.5, HAND, 0.16 + rnd.nextDouble() * 0.09);
         }
-        double[] env = new double[PARTIALS.length];
-        for (int k = 0; k < PARTIALS.length; k++) env[k] = PARTIALS[k][1];
-        for (int i = 0; i < n; i++) {
-            double s = 0;
-            for (int k = 0; k < PARTIALS.length; k++) {
-                s += env[k] * Math.sin(step[k] * i);
-                if (PARTIALS[k][3] > 0) {
-                    s += 0.5 * env[k] * Math.sin((step[k] + 2 * Math.PI * PARTIALS[k][3] / rate) * i + 0.7);
-                }
-                env[k] *= fade[k];
+        strike(mix, rate, lastAt / 1000.0, 1.5, 1046.5, HAND, 0.3);
+        return pcm(mix, rate);
+    }
+
+    /** Adds a bell struck at {@code at} seconds, ringing {@code seconds} at most. */
+    private static void strike(float[] mix, int rate, double at, double seconds, double note, double[][] partials, double gain) {
+        int from = (int) Math.round(at * rate);
+        int len = Math.min(mix.length - from, (int) Math.round(seconds * rate));
+        if (from < 0 || len <= 0) return;
+        for (double[] p : partials) {
+            tone(mix, rate, from, len, note * p[0], gain * p[1], p[2], 0);
+            if (p[3] > 0) tone(mix, rate, from, len, note * p[0] + p[3], gain * p[1] * 0.5, p[2], 0.7);
+        }
+    }
+
+    /** One partial: a sine of {@code freq} Hz from {@code amp}, dying away {@code decay} a second; no click at either end. */
+    private static void tone(float[] mix, int rate, int from, int len, double freq, double amp, double decay, double phase) {
+        if (freq >= rate * 0.45) return; // too high for this rate
+        double w = 2 * Math.PI * freq / rate, cw = Math.cos(w), sw = Math.sin(w);
+        double re = Math.cos(phase), im = Math.sin(phase), env = amp, fade = Math.exp(-decay / rate);
+        int attack = Math.max(1, rate / 250), tail = Math.max(1, rate / 20); // 4 ms in, 50 ms out
+        for (int i = 0; i < len; i++) {
+            double a = env;
+            if (i < attack) a *= i / (double) attack;
+            if (i > len - tail) a *= (len - i) / (double) tail;
+            mix[from + i] += (float) (a * im);
+            double next = re * cw - im * sw;
+            im = re * sw + im * cw;
+            re = next;
+            env *= fade;
+        }
+    }
+
+    /**
+     * A conch blown: it swells, holds - wavering a little, as a breath does - and falls away; its
+     * pitch scoops up at the start and sags at the end; louder is brighter; a breath of air in it.
+     */
+    private static void conch(float[] mix, int rate, double at, double seconds, double f0, double gain) {
+        int from = (int) Math.round(at * rate);
+        int len = Math.min(mix.length - from, (int) Math.round(seconds * rate));
+        if (from < 0 || len <= 0) return;
+        int harmonics = 12;
+        double[] amp = new double[harmonics + 1];
+        for (int h = 1; h <= harmonics; h++) {
+            amp[h] = Math.pow(h, -1.05) * (1 + 1.6 * Math.exp(-Math.pow((h * f0 - 1100) / 500, 2))); // a horn's ring near 1.1 kHz
+        }
+        double rr = 0.985, c1 = 2 * rr * Math.cos(2 * Math.PI * 1500 / rate), c2 = -rr * rr; // the breath, round 1.5 kHz
+        double b1 = 0, b2 = 0, phase = 0;
+        java.util.Random rnd = new java.util.Random(3);
+        double attack = 0.32, release = 0.45, hold = seconds - attack - release;
+        for (int i = 0; i < len; i++) {
+            double t = i / (double) rate, env, fall = 0;
+            if (t < attack) {
+                double x = t / attack;
+                env = 1 - (1 - x) * (1 - x);
+            } else if (t < attack + hold) {
+                env = 1;
+            } else {
+                fall = Math.min(1, (t - attack - hold) / release);
+                env = Math.cos(fall * Math.PI / 2);
+                env *= env;
             }
-            s *= Math.min(1.0, i / (rate * 0.004)); // a 4 ms strike: no click
-            buf[i] = s;
-            peak = Math.max(peak, Math.abs(s));
+            env *= 1 + 0.05 * Math.sin(2 * Math.PI * 4.3 * t);
+            double f = f0 * (1 - 0.05 * Math.exp(-t / 0.1)) * (1 + 0.0035 * Math.sin(2 * Math.PI * 5.1 * t)) * (1 - 0.035 * fall * fall);
+            phase += 2 * Math.PI * f / rate;
+            if (phase > 2 * Math.PI) phase -= 2 * Math.PI;
+            double s1 = Math.sin(phase), co = Math.cos(phase), sh = s1, ch = co, sum = 0, k = 1, bright = 0.35 + 0.65 * env;
+            for (int h = 1; h <= harmonics; h++) {
+                sum += amp[h] * k * sh;
+                double next = sh * co + ch * s1;
+                ch = ch * co - sh * s1;
+                sh = next;
+                k *= bright;
+            }
+            double y = (rnd.nextDouble() * 2 - 1) + c1 * b1 + c2 * b2;
+            b2 = b1;
+            b1 = y;
+            sum += 0.004 * y;
+            double edge = Math.min(1.0, (len - i) / (rate * 0.02)); // no click if the track ends first
+            mix[from + i] += (float) (gain * env * sum * edge / 2.2);
         }
+    }
+
+    /** To 16 bits: the loudest moment at 85 %, the last 60 ms faded to exactly silence. */
+    private static short[] pcm(float[] mix, int rate) {
+        double peak = 1e-9;
+        for (float v : mix) peak = Math.max(peak, Math.abs(v));
+        int n = mix.length;
         short[] out = new short[n];
-        double tail = rate * 0.06; // the last 60 ms fade to silence
+        double tail = rate * 0.06;
         for (int i = 0; i < n; i++) {
-            double end = Math.min(1.0, (n - 1 - i) / tail); // exactly silent at the last sample
-            out[i] = (short) Math.round(buf[i] / peak * 0.85 * 32767 * end);
+            double end = Math.min(1.0, (n - 1 - i) / tail);
+            out[i] = (short) Math.round(mix[i] / peak * 0.85 * 32767 * end);
         }
         return out;
     }
@@ -83,28 +179,29 @@ final class Bell {
         }
     }
 
-    /** A bell made ready in the background, rung when asked (nothing if it isn't ready, or may not ring). */
-    static final class Ready {
+    /**
+     * The intro's sound, made in the background and played in step with it: started as soon as it
+     * is ready, from where the intro has got to (nothing if the phone may not sound now).
+     */
+    static final class Track {
 
         private static final int RATE = 44100;
-        private volatile short[] pcm;
-        private volatile boolean cancelled;
+        private static final float VOLUME = 0.5f;
+        private final long start = SystemClock.uptimeMillis();
+        private final Handler main = new Handler(Looper.getMainLooper());
+        private volatile boolean stopped;
+        private AudioTrack playing; // on the main thread only
 
-        Ready(Context c) {
+        Track(Context c, int conchAt, int bellAt, int aartiFrom, int aartiTo, int lastAt) {
             if (!mayRing(c)) {
-                cancelled = true;
+                stopped = true;
                 return;
             }
-            new Thread(() -> pcm = synth(RATE, 3.0, 523.25), "bell").start();
-        }
-
-        void ring(float volume) {
-            short[] p = pcm;
-            if (cancelled || p == null) return;
-            cancelled = true; // once
             new Thread(() -> {
                 AudioTrack t = null;
                 try {
+                    short[] p = track(RATE, conchAt, bellAt, aartiFrom, aartiTo, lastAt);
+                    if (stopped) return;
                     t = new AudioTrack.Builder()
                             .setAudioAttributes(new AudioAttributes.Builder()
                                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -115,28 +212,60 @@ final class Bell {
                             .setBufferSizeInBytes(p.length * 2)
                             .build();
                     t.write(p, 0, p.length);
-                    t.setVolume(volume);
-                    t.play();
-                    AudioTrack done = t;
-                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                        try {
-                            done.release();
-                        } catch (RuntimeException ignored) {
-                        }
-                    }, 3400);
+                    AudioTrack made = t;
+                    main.post(() -> begin(made, p.length));
                 } catch (Throwable e) {
-                    if (t != null) {
-                        try {
-                            t.release();
-                        } catch (RuntimeException ignored) {
-                        }
-                    }
+                    release(t);
                 }
-            }, "bell-ring").start();
+            }, "intro-sound").start();
         }
 
-        void cancel() {
-            cancelled = true;
+        private void begin(AudioTrack t, int frames) {
+            int at = (int) Math.min(Integer.MAX_VALUE, (SystemClock.uptimeMillis() - start) * RATE / 1000);
+            if (stopped || at >= frames - RATE / 10) {
+                release(t);
+                return;
+            }
+            try {
+                if (at > 0) t.setPlaybackHeadPosition(at); // late: from where the intro is
+                t.setVolume(VOLUME);
+                t.play();
+                playing = t;
+                main.postDelayed(() -> {
+                    if (playing == t) playing = null;
+                    release(t);
+                }, (frames - at) * 1000L / RATE + 300);
+            } catch (Throwable e) {
+                release(t);
+            }
+        }
+
+        /** Quickly and softly to silence (the intro was tapped away). */
+        void fadeOut() {
+            stopped = true;
+            AudioTrack t = playing;
+            if (t == null) return;
+            playing = null;
+            for (int i = 1; i <= 8; i++) {
+                float v = VOLUME * (1 - i / 8f);
+                boolean last = i == 8;
+                main.postDelayed(() -> {
+                    try {
+                        if (last) t.stop();
+                        else t.setVolume(v);
+                    } catch (RuntimeException ignored) {
+                    }
+                    if (last) release(t);
+                }, i * 30L);
+            }
+        }
+
+        private static void release(AudioTrack t) {
+            if (t == null) return;
+            try {
+                t.release();
+            } catch (RuntimeException ignored) {
+            }
         }
     }
 }

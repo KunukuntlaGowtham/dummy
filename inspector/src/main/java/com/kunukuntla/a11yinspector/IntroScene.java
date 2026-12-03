@@ -305,12 +305,15 @@ final class IntroScene extends View {
 
     /**
      * A lotus mandala drawn in gold light, line by line: three rings, sixteen outer petals, eight
-     * inner ones, then a ring of dots. {@link #setProgress} 0 to 1 draws it.
+     * inner ones, then a ring of dots - and round it a ring of flames (a thiruvaachi), alive.
+     * {@link #setProgress} 0 to 1 draws it; {@link #setTime} keeps the flames moving.
      */
     static final class Mandala extends View {
 
         private final float d;
-        private float progress;
+        private float progress, t, ringR;
+        private final Path flame = Temple.flameTongue();
+        private final Paint fire = Temple.flamePaint();
         private Path[] paths = new Path[0];
         private PathMeasure[] measures = new PathMeasure[0];
         private float[] lengths = new float[0], starts = new float[0], spans = new float[0];
@@ -336,6 +339,10 @@ final class IntroScene extends View {
         void setProgress(float p) {
             progress = p;
             invalidate();
+        }
+
+        void setTime(float ms) {
+            t = ms;
         }
 
         @Override
@@ -372,6 +379,7 @@ final class IntroScene extends View {
                 spans[i] = timing.get(i)[1];
             }
             dotsR = R * 0.82f;
+            ringR = r1;
         }
 
         /** A petal pointing at {@code angle}: from the inner ring out to its tip and back. */
@@ -388,6 +396,22 @@ final class IntroScene extends View {
         @Override
         protected void onDraw(Canvas canvas) {
             if (progress <= 0) return;
+            float fa = clamp((progress - 0.25f) / 0.35f);
+            if (fa > 0) { // the ring of flames, big and small by turns, each flickering
+                float size = Math.min(getWidth(), getHeight());
+                fire.setAlpha(Math.round(255 * fa));
+                for (int k = 0; k < 36; k++) {
+                    boolean big = k % 2 == 0;
+                    float fl = 1 + 0.18f * (float) Math.sin(t * 0.01f + k * 2.1f);
+                    canvas.save();
+                    canvas.translate(getWidth() / 2f, getHeight() / 2f);
+                    canvas.rotate(k * 10f);
+                    canvas.translate(0, -(ringR + 0.5f * d));
+                    canvas.scale(size * (big ? 0.029f : 0.019f), size * (big ? 0.058f : 0.036f) * fl * (0.6f + 0.4f * fa));
+                    canvas.drawPath(flame, fire);
+                    canvas.restore();
+                }
+            }
             for (int i = 0; i < paths.length; i++) {
                 float f = clamp((progress - starts[i]) / spans[i]);
                 if (f <= 0) continue;
