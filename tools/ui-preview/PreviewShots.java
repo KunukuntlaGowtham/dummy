@@ -204,8 +204,22 @@ public class PreviewShots {
         ac.resume();
         System.out.println("INTRO-DIAG after resume: children=" + c0.getChildCount() + " same=" + (ac.get() == first)
                 + " finishing=" + first.isFinishing() + " destroyed=" + first.isDestroyed());
+        View ov = c0.getChildAt(c0.getChildCount() - 1);
+        ov.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                System.out.println("INTRO-DIAG overlay attached");
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                System.out.println("INTRO-DIAG overlay detached by:");
+                for (StackTraceElement e : new Exception().getStackTrace()) System.out.println("INTRO-DIAG   at " + e);
+            }
+        });
         ac.visible();
-        System.out.println("INTRO-DIAG after visible: children=" + c0.getChildCount() + " same=" + (ac.get() == first));
+        System.out.println("INTRO-DIAG after visible: children=" + c0.getChildCount() + " same=" + (ac.get() == first)
+                + " overlayParent=" + ov.getParent() + " overlayAlpha=" + ov.getAlpha());
         Activity a = ac.get();
         android.view.ViewGroup content = a.findViewById(android.R.id.content);
         System.out.println("INTRO-DIAG children=" + content.getChildCount() + " durationScale="
