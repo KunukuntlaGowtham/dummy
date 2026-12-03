@@ -176,14 +176,22 @@ final class IntroScene extends View {
         }
         float su = (t - SUN_FROM) / (SUN_TO - SUN_FROM);
         if (su > 0 && t < SUN_OUT_TO && cx >= 0) {
-            float e = easeOut(Math.min(1f, su));
+            // Slowly out from behind the hill, faster in the open sky, gently into its place.
+            float e = smooth(Math.min(1f, su));
             float sx = w / 2f + (cx - w / 2f) * e, sy = (peakY + 46 * d) + (cy - (peakY + 46 * d)) * e;
-            float r = (70 + 40 * e) * d;
+            float r = (58 + 50 * e) * d;
             float a = Math.min(1f, su / 0.15f) * (1 - clamp((t - SUN_OUT_FROM) / (SUN_OUT_TO - SUN_OUT_FROM)));
+            // Low in the sky it is deep orange, golden-white as it climbs.
+            canvas.save();
+            canvas.translate(sx, sy);
+            canvas.scale(r * 1.9f, r * 1.9f);
+            glow.setAlpha(Math.round(230 * a * (1 - e * 0.7f)));
+            canvas.drawCircle(0, 0, 1, glow);
+            canvas.restore();
             canvas.save();
             canvas.translate(sx, sy);
             canvas.scale(r, r);
-            sun.setAlpha(Math.round(255 * a));
+            sun.setAlpha(Math.round(255 * a * (0.55f + 0.45f * e)));
             canvas.drawCircle(0, 0, 1, sun);
             canvas.restore();
         }
