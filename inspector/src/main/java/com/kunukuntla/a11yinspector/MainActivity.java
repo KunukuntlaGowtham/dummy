@@ -115,8 +115,9 @@ public class MainActivity extends Activity {
         status.setContentDescription(on ? "The Gowtham service is on" : "Off - tap to turn on in Accessibility");
         status.setBackground(ui.round(on ? 0x3334C759 : 0x66FF3B30, 16));
         String text = lastReport();
-        report.setText(text.isEmpty() ? "No report yet.\n\nRun 🔍 Scan, ☑ Tick, ⚡ or ▶ Go on the TTD app - its report comes here." : text);
         reportHead.setText(reportTitle(text));
+        report.setText(text.isEmpty() ? "No report yet.\n\nRun 🔍 Scan, ☑ Tick, ⚡ or ▶ Go on the TTD app - its report comes here."
+                : reportBody(text));
     }
 
     // ---- the window: drawn under the status and navigation bars (Android 15 does it anyway) --
@@ -292,7 +293,7 @@ public class MainActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.addView(action("📤", "Share", v -> share()), actionLp(0));
         actions.addView(action("📋", "Copy", v -> copy()), actionLp(1));
-        actions.addView(action("⬇", "Save", v -> save()), actionLp(1));
+        actions.addView(action("💾", "Save", v -> save()), actionLp(1));
         // Everything to find a fault (was long-press ⚡, which now ticks all at once).
         actions.addView(action("⚡", "Full report", v -> {
             String all = FastTick.fullReport();
@@ -329,6 +330,15 @@ public class MainActivity extends Activity {
         lp.topMargin = ui.dp(14);
         tab.addView(card, lp);
         return tab;
+    }
+
+    /** The report without its first line (that is the card's title); Share / Copy / Save still give all of it. */
+    private static String reportBody(String text) {
+        int nl = text.indexOf('\n');
+        if (nl < 0) return "";
+        int from = nl + 1;
+        while (from < text.length() && text.charAt(from) == '\n') from++;
+        return text.substring(from);
     }
 
     /** The report's first line (what ran), for the card's title. */
