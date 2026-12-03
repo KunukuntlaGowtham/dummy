@@ -683,10 +683,10 @@ final class Temple extends View {
             cx = x;
             cy = y;
             stage = stageSize;
-            trail.setStrokeWidth(3.2f * d);
-            trailSoft.setStrokeWidth(11 * d);
-            trail.setShader(new SweepGradient(cx, cy, new int[] {0x00FFF3C4, 0x00FFF3C4, 0xFFFFF8E0}, new float[] {0f, 0.6f, 1f}));
-            trailSoft.setShader(new SweepGradient(cx, cy, new int[] {0x00FFB300, 0x00FFB300, 0x99FFC24D}, new float[] {0f, 0.55f, 1f}));
+            trail.setStrokeWidth(4 * d);
+            trailSoft.setStrokeWidth(16 * d);
+            trail.setShader(new SweepGradient(cx, cy, new int[] {0x00FFF3C4, 0x00FFF3C4, 0xFFFFFBEA}, new float[] {0f, 0.6f, 1f}));
+            trailSoft.setShader(new SweepGradient(cx, cy, new int[] {0x00FF9800, 0x00FF9800, 0xCCFFB74D}, new float[] {0f, 0.5f, 1f}));
             invalidate();
         }
 
@@ -825,7 +825,7 @@ final class Temple extends View {
             canvas.drawArc(oval, a - sweep, sweep, false, trail);
             // The plate and its flame.
             float x = cx + (float) Math.cos(Math.toRadians(a)) * orbit, y = cy + (float) Math.sin(Math.toRadians(a)) * orbit;
-            float k = 1.25f * d;
+            float k = 1.55f * d;
             canvas.save();
             canvas.translate(x, y - 14 * k);
             canvas.scale(46 * k, 46 * k);
