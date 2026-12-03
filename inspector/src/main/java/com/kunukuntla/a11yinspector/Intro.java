@@ -63,15 +63,15 @@ final class Intro {
         glow.setGradientRadius(ui.dp(160));
         aura.setBackground(glow);
         aura.setAlpha(0f);
-        stage.addView(aura, new FrameLayout.LayoutParams(ui.dp(320), ui.dp(320), Gravity.CENTER));
+        stage.addView(aura, new FrameLayout.LayoutParams(ui.dp(340), ui.dp(340), Gravity.CENTER));
         ImageView art = new ImageView(c);
         art.setImageResource(R.drawable.gowtham_art);
         art.setAdjustViewBounds(true);
         art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         art.setAlpha(0f);
         art.setContentDescription("Sri Venkateswara and Padmavati");
-        stage.addView(art, new FrameLayout.LayoutParams(ui.dp(250), ui.dp(290), Gravity.CENTER));
-        column.addView(stage, new LinearLayout.LayoutParams(ui.dp(320), ui.dp(320)));
+        stage.addView(art, new FrameLayout.LayoutParams(ui.dp(276), ui.dp(320), Gravity.CENTER));
+        column.addView(stage, new LinearLayout.LayoutParams(ui.dp(340), ui.dp(340)));
 
         TextView title = ui.display("Gowtham", 42, ui.accent);
         title.setGravity(Gravity.CENTER);
@@ -87,7 +87,7 @@ final class Intro {
         overlay.addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         // The rays' middle is the picture's: the column sits centred, the picture at its top.
-        rays.centreShift = -ui.dp(48);
+        rays.centreShift = -ui.dp(50);
 
         a.addContentView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -160,7 +160,7 @@ final class Intro {
             setPivotY(h / 2f + centreShift);
             float r = (float) Math.hypot(w, h) * 0.6f;
             paint.setShader(new RadialGradient(w / 2f, h / 2f + centreShift, r,
-                    new int[] {0x66FFD25E, 0x26FFB81C, 0x00FFB81C}, new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                    new int[] {0x4DFFD25E, 0x1AFFB81C, 0x00FFB81C}, new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
         }
 
         @Override
