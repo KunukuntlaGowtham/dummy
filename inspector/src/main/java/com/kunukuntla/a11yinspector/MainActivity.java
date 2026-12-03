@@ -823,7 +823,7 @@ public class MainActivity extends Activity {
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER_HORIZONTAL);
             tile.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(8));
-            TextView disc = ui.text(InspectorService.SHOWN_ICONS[i], 19, Color.WHITE, false);
+            TextView disc = ui.text(InspectorService.SHOWN_ICONS[i], 19, Glass.INK, false);
             disc.setGravity(Gravity.CENTER);
             disc.setBackground(Glass.button(InspectorService.SHOWN_COLOURS[i], ui.density));
             tile.addView(disc, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
@@ -864,7 +864,7 @@ public class MainActivity extends Activity {
         tile.setPadding(ui.dp(12), ui.dp(12), ui.dp(14), ui.dp(12));
         Glass.RoundText disc = new Glass.RoundText(this);
         disc.setText("⚡\nFast");
-        disc.setTextColor(Color.WHITE);
+        disc.setTextColor(Glass.INK);
         disc.setTypeface(Typeface.DEFAULT_BOLD);
         disc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         disc.setLineSpacing(0, 0.9f);
@@ -1376,7 +1376,7 @@ public class MainActivity extends Activity {
         r.setPadding(0, ui.dp(10), 0, ui.dp(8));
         TextView b = new Glass.RoundText(this);
         b.setText(icon + "\n" + name);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(Glass.INK);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         b.setLineSpacing(0, 0.9f);
@@ -1386,7 +1386,7 @@ public class MainActivity extends Activity {
         LinearLayout text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
         text.setPadding(ui.dp(12), 0, 0, 0);
-        TextView title = ui.text(name + "  ·  " + where, 15, ui.dark ? Glass.lighten(colour & 0xFFFFFF) | 0xFF000000 : colour | 0xFF000000, true);
+        TextView title = ui.text(name + "  ·  " + where, 15, ui.accent, true);
         text.addView(title);
         text.addView(note("👆 Tap: " + tap));
         if (longPress != null) text.addView(note("✋ Long-press: " + longPress));
