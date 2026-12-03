@@ -156,15 +156,26 @@ final class Ui {
 
     // ---- cards and sections --------------------------------------------------------------
 
-    /** A section: a small gold title over a rounded dark card holding {@code rows} (thin lines between them). */
+    /**
+     * A section: a small gold lotus, its gold title and a gold line fading out after it, over a
+     * rounded dark card holding {@code rows} (thin lines between them).
+     */
     LinearLayout group(String title, View... rows) {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         if (title != null) {
+            LinearLayout head = new LinearLayout(c);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(dp(27), dp(20), dp(24), dp(8));
+            head.addView(new Ornament.Lotus(c), new LinearLayout.LayoutParams(dp(13), dp(13)));
             TextView t = text(title.toUpperCase(java.util.Locale.ROOT), 12, accent, true);
             t.setLetterSpacing(0.1f);
-            t.setPadding(dp(30), dp(20), dp(24), dp(8));
-            box.addView(t);
+            t.setPadding(dp(7), 0, dp(10), 0);
+            head.addView(t);
+            View rule = new View(c);
+            rule.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0x73FFB81C, 0x00FFB81C}));
+            head.addView(rule, new LinearLayout.LayoutParams(0, Math.max(1, dp(1)), 1));
+            box.addView(head);
         }
         LinearLayout card = cardBox();
         boolean first = true;
@@ -192,16 +203,29 @@ final class Ui {
         return t;
     }
 
-    /** A dark card: big round corners, a faint lit edge. */
+    /** A dark card: big round corners, a thin gold edge lit from above. */
     LinearLayout cardBox() {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFF1B1B21, this.card});
-        g.setCornerRadius(dp(22));
-        g.setStroke(Math.max(1, dp(0.8f)), 0xFF2A2A32);
-        card.setBackground(g);
+        card.setBackground(edged(0xFF1D1C23, 0xFF141418, 22));
         card.setClipToOutline(true);
         return card;
+    }
+
+    /**
+     * Dark, from {@code top} to {@code bottom}, rounded, in a thin gold edge - bright along the
+     * top, fading down the sides (the gold catching the light).
+     */
+    LayerDrawable edged(int top, int bottom, float radiusDp) {
+        GradientDrawable edge = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x99FFC94D, 0x38FFB81C, 0x1AFFB81C});
+        edge.setCornerRadius(dp(radiusDp));
+        int k = Math.max(1, dp(1));
+        GradientDrawable fill = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {top, bottom});
+        fill.setCornerRadius(Math.max(0, dp(radiusDp) - k));
+        LayerDrawable l = new LayerDrawable(new Drawable[] {edge, fill});
+        l.setLayerInset(1, k, k, k, k);
+        return l;
     }
 
     View hairline() {

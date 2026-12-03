@@ -56,6 +56,9 @@ public class MainActivity extends Activity {
     private LinearLayout header;
     /** The round picture at the top (the header's, or the sign-in screen's): where the intro's picture lands. */
     private View badgeView;
+    /** The header's gold name, and the ready card's mandala (both shine now and then). */
+    private TextView titleView;
+    private Ornament.Mandala readyGlow;
     /** The tabs in the bottom bar (the header's ready chip opens the first). */
     private final List<View> tabViews = new ArrayList<>();
     /** ✅ Ready: its lines, the header's chip, the "checked at" line, what was drawn last. */
@@ -100,8 +103,14 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackground(warmPage());
+        page.setClipChildren(false);
         header = header();
-        page.addView(header);
+        // The header in a dawn over the seven hills, a gold lotus line under it.
+        Ornament.Dawn dawn = new Ornament.Dawn(this, ui.density);
+        dawn.addView(header, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.addView(dawn);
+        page.addView(new Ornament.Divider(this, ui.density), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(16)));
 
         // The four tabs, one shown at a time (the last one opened comes back; ✅ Ready the first time).
         View[] panes = {readyTab(), reportTab(), settingsTab(), helpTab()};
@@ -142,8 +151,81 @@ public class MainActivity extends Activity {
         light.setColors(new int[] {0x33FFB81C, 0x0FFFB81C, 0x00FFB81C});
         light.setGradientCenter(0.1f, 0.02f);
         light.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 1.05f);
+        // A big lotus mandala in faint gold lines, low on the right, behind everything.
+        Ornament.Mandala mandala = new Ornament.Mandala(0x14FFB81C, 0.9f, 0.84f, 0.3f, ui.dp(1.1f), 0);
         return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
-                new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, ui.wash), light});
+                new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, ui.wash), light, mandala});
+    }
+
+    /** The picture in its ring of living flames; a tap shows the darshan (the intro) again. */
+    private View emblem(View picture) {
+        Ornament.Emblem e = new Ornament.Emblem(this, picture, ui.density);
+        e.setContentDescription("Gowtham - tap for the darshan again");
+        e.setOnClickListener(v -> Intro.play(this, ui, badgeView));
+        return ui.pressScale(e);
+    }
+
+    /** Gold letters: pale gold at the top, deep gold below (set again whenever its size changes). */
+    private static void goldLetters(TextView t) {
+        t.setTextColor(Color.WHITE);
+        t.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
+            if (b - tp != ob - ot) goldShader(t);
+        });
+    }
+
+    private static void goldShader(TextView t) {
+        float top = t.getPaddingTop(), bottom = Math.max(top + 1, t.getHeight() - t.getPaddingBottom());
+        t.getPaint().setShader(new android.graphics.LinearGradient(0, top, 0, bottom,
+                new int[] {0xFFFFF0B0, 0xFFFFC233, 0xFFE08A00}, new float[] {0f, 0.5f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        t.invalidate();
+    }
+
+    /** Now and then a band of light runs across the gold: the title, and the ready card. */
+    private final Runnable shineLoop = new Runnable() {
+        @Override
+        public void run() {
+            shine();
+            tick.postDelayed(this, 8000);
+        }
+    };
+
+    private void shine() {
+        TextView t = titleView;
+        if (t != null && t.getWidth() > 0 && t.isShown()) {
+            float w = t.getWidth();
+            android.graphics.LinearGradient g = new android.graphics.LinearGradient(0, 0, w * 0.3f, 0,
+                    new int[] {0xFFFFC233, 0xFFFFF8E0, 0xFFFFC233}, new float[] {0f, 0.5f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            t.getPaint().setShader(g);
+            android.animation.ValueAnimator run = android.animation.ValueAnimator.ofFloat(-w * 0.35f, w * 1.05f);
+            run.setDuration(900);
+            run.addUpdateListener(v -> {
+                m.setTranslate((float) v.getAnimatedValue(), 0);
+                g.setLocalMatrix(m);
+                t.invalidate();
+            });
+            run.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator a) {
+                    goldShader(t);
+                }
+            });
+            run.start();
+        }
+        Ornament.Mandala glow = readyGlow;
+        if (glow != null && readyBox != null && readyBox.isShown()) {
+            android.animation.ValueAnimator run = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            run.setStartDelay(350);
+            run.setDuration(1100);
+            run.addUpdateListener(v -> glow.setShine((float) v.getAnimatedValue()));
+            run.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator a) {
+                    glow.setShine(-1);
+                }
+            });
+            run.start();
+        }
     }
 
     /** The round picture (Sri Venkateswara and Padmavati) in a thin gold ring. */
@@ -172,6 +254,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         tick.removeCallbacks(readyLoop);
+        tick.removeCallbacks(shineLoop);
     }
 
     @Override
@@ -200,6 +283,8 @@ public class MainActivity extends Activity {
         renderReady(false);
         tick.removeCallbacks(readyLoop);
         tick.postDelayed(readyLoop, 3000);
+        tick.removeCallbacks(shineLoop);
+        tick.postDelayed(shineLoop, 2500);
     }
 
     // ---- the window: drawn under the status and navigation bars (Android 15 does it anyway) --
@@ -251,14 +336,24 @@ public class MainActivity extends Activity {
     private LinearLayout header() {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
-        head.setPadding(ui.dp(22), ui.dp(10), ui.dp(22), ui.dp(6));
+        head.setPadding(ui.dp(22), ui.dp(12), ui.dp(22), ui.dp(8));
+        head.setClipChildren(false);
 
-        // A gold "G" on the left, the build as a pill on the right.
+        // The picture in its ring of flames on the left (a tap: the darshan again), ఓం నమో వేంకటేశాయ,
+        // the build as a pill on the right.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        badgeView = badge(46);
-        top.addView(badgeView, new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
-        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        top.setClipChildren(false);
+        badgeView = badge(54);
+        top.addView(emblem(badgeView), new LinearLayout.LayoutParams(ui.dp(54), ui.dp(54)));
+        TextView om = ui.text("ఓం నమో వేంకటేశాయ", 13, 0xE6FFD25E, true);
+        om.setGravity(Gravity.CENTER);
+        om.setSingleLine(true);
+        om.setEllipsize(TextUtils.TruncateAt.END);
+        om.setLetterSpacing(0.04f);
+        om.setShadowLayer(ui.dp(6), 0, 0, 0x99FF9A00);
+        om.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+        top.addView(om, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView build = ui.chip("Build " + Updater.current(), 0xFF1C1B21, ui.accent);
         build.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         GradientDrawable bb = ui.round(0xFF1C1B21, 18);
@@ -267,9 +362,12 @@ public class MainActivity extends Activity {
         top.addView(build);
         head.addView(top);
 
-        // The name in big gold letters, and who is signed in.
+        // The name in big gold letters (a shine runs across now and then), and who is signed in.
         TextView title = ui.display("Gowtham", 36, ui.accent);
-        title.setPadding(0, ui.dp(14), 0, 0);
+        title.setPadding(0, ui.dp(12), 0, 0);
+        title.setShadowLayer(ui.dp(12), 0, 0, 0x66FF9A00);
+        goldLetters(title);
+        titleView = title;
         head.addView(title);
         String who = Auth.email(this);
         TextView sub = ui.text(who.isEmpty() ? "Signed in" : who, 13.5f, ui.text2, false);
@@ -345,9 +443,7 @@ public class MainActivity extends Activity {
     private LinearLayout bottomTabs(String[] icons, String[] names, int chosen, java.util.function.IntConsumer pick) {
         LinearLayout bar = new LinearLayout(this);
         bar.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
-        GradientDrawable g = ui.round(0xFF16161B, 30);
-        g.setStroke(Math.max(1, ui.dp(1)), 0xFF2C2C34);
-        bar.setBackground(g);
+        bar.setBackground(ui.edged(0xFF1A191F, 0xFF121216, 30));
         bar.setElevation(ui.dp(10));
         tabViews.clear();
         List<TextView[]> parts = new ArrayList<>();
@@ -359,6 +455,12 @@ public class MainActivity extends Activity {
                 p[0].setTextColor(on ? ui.onGold : ui.text2);
                 p[1].setTextColor(on ? ui.onGold : ui.text2);
                 tabViews.get(i).setBackground(on ? ui.gold(24) : null);
+                // The open tab glows gold (its shadow is gold, where the phone can colour shadows).
+                tabViews.get(i).setElevation(on ? ui.dp(8) : 0);
+                if (Build.VERSION.SDK_INT >= 28) {
+                    tabViews.get(i).setOutlineSpotShadowColor(0xFFFFB81C);
+                    tabViews.get(i).setOutlineAmbientShadowColor(0xFFFFB81C);
+                }
                 tabViews.get(i).setContentDescription(names[i] + (on ? ", open" : ""));
             }
         };
@@ -500,7 +602,12 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(ui.dp(22), ui.dp(20), ui.dp(18), ui.dp(20 + 12));
-        card.setBackground(ui.slab(ready ? ui.gold(30) : ui.round(ui.paper, 30), ready ? ui.goldUnder : ui.paperUnder, 30, 12));
+        // A lotus mandala pressed into it on the right, in fine lines; now and then a shine runs across.
+        readyGlow = new Ornament.Mandala(ready ? 0x3D7A4200 : 0x1A000000, 0.84f, 0.5f, 0.42f, ui.dp(1.2f), ui.dp(30));
+        android.graphics.drawable.LayerDrawable slab = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
+                ui.slab(ready ? ui.gold(30) : ui.round(ui.paper, 30), ready ? ui.goldUnder : ui.paperUnder, 30, 12), readyGlow});
+        slab.setLayerInset(1, 0, 0, 0, ui.dp(12));
+        card.setBackground(slab);
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -670,10 +777,7 @@ public class MainActivity extends Activity {
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
         b.setPadding(ui.dp(4), ui.dp(14), ui.dp(4), ui.dp(12));
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFF1D1D23, ui.card});
-        g.setCornerRadius(ui.dp(20));
-        g.setStroke(Math.max(1, ui.dp(0.8f)), 0xFF2A2A32);
-        b.setBackground(ui.pressable(g, 20));
+        b.setBackground(ui.pressable(ui.edged(0xFF1F1E25, ui.card, 20), 20));
         TextView i = ui.text(icon, 21, ui.accent, false);
         i.setGravity(Gravity.CENTER);
         b.addView(i);
@@ -1405,15 +1509,25 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ui.dp(96), ui.dp(96));
         llp.gravity = Gravity.CENTER_HORIZONTAL;
+        llp.topMargin = ui.dp(16);
+        page.setClipChildren(false);
         badgeView = badge(96);
-        page.addView(badgeView, llp);
+        page.addView(emblem(badgeView), llp);
         TextView title = ui.display("Gowtham", 36, ui.accent);
         title.setGravity(Gravity.CENTER);
-        title.setPadding(0, ui.dp(14), 0, 0);
+        title.setPadding(0, ui.dp(22), 0, 0);
+        title.setShadowLayer(ui.dp(12), 0, 0, 0x66FF9A00);
+        goldLetters(title);
+        titleView = title;
         page.addView(title);
+        TextView om = ui.text("ఓం నమో వేంకటేశాయ", 14, 0xE6FFD25E, true);
+        om.setGravity(Gravity.CENTER);
+        om.setLetterSpacing(0.04f);
+        om.setShadowLayer(ui.dp(6), 0, 0, 0x99FF9A00);
+        page.addView(om);
         TextView sub = ui.text("🔒 Sign in to use the app", 15, ui.text2, false);
         sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, ui.dp(4), 0, ui.dp(22));
+        sub.setPadding(0, ui.dp(8), 0, ui.dp(22));
         page.addView(sub);
 
         LinearLayout box = ui.cardBox();
@@ -1546,10 +1660,14 @@ public class MainActivity extends Activity {
         }
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, ui.wash));
+        scroll.setClipChildren(false);
         scroll.addView(page);
         insets(scroll, null, 0);
-        return scroll;
+        // Behind it all, dawn over the seven hills.
+        Ornament.Dawn dawn = new Ornament.Dawn(this, ui.density);
+        dawn.addView(scroll, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        return dawn;
     }
 
     private TextView fieldLabel(String s) {
