@@ -41,7 +41,6 @@ jobs:
               maxHeapSize = "3g"
               testLogging {
                   events("failed")
-                  showStandardStreams = true
                   showStackTraces = true
                   exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
               }

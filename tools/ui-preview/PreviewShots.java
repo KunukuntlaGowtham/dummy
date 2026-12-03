@@ -186,57 +186,27 @@ public class PreviewShots {
         }
     }
 
-    /** The intro, a few moments in. */
+    /** The intro, a few moments in (frames only advance as the clock is moved on). */
     @Test
     public void intro() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         signedIn(app);
         phone(app, true);
         app.getSharedPreferences("settings", 0).edit().putBoolean("show_intro", true).putInt("open_tab", 0).commit();
-        ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class);
-        ac.create();
-        Activity first = ac.get();
-        android.view.ViewGroup c0 = first.findViewById(android.R.id.content);
-        System.out.println("INTRO-DIAG after create: children=" + c0.getChildCount());
-        ac.start();
-        System.out.println("INTRO-DIAG after start: children=" + c0.getChildCount() + " same=" + (ac.get() == first));
-        ac.postCreate(null);
-        ac.resume();
-        System.out.println("INTRO-DIAG after resume: children=" + c0.getChildCount() + " same=" + (ac.get() == first)
-                + " finishing=" + first.isFinishing() + " destroyed=" + first.isDestroyed());
-        View ov = c0.getChildAt(c0.getChildCount() - 1);
-        ov.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override
-            public void onViewAttachedToWindow(View v) {
-                System.out.println("INTRO-DIAG overlay attached");
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16));
+        try {
+            Activity a = open();
+            int at = 0;
+            for (int ms : new int[] {350, 900, 1500, 2100}) {
+                for (int t = at; t < ms; t += 16) {
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16));
+                }
+                at = ms;
+                shot(a.getWindow().getDecorView(), W, H, "i-intro-" + ms);
             }
-
-            @Override
-            public void onViewDetachedFromWindow(View v) {
-                System.out.println("INTRO-DIAG overlay detached by:");
-                for (StackTraceElement e : new Exception().getStackTrace()) System.out.println("INTRO-DIAG   at " + e);
-            }
-        });
-        ac.visible();
-        System.out.println("INTRO-DIAG after visible: children=" + c0.getChildCount() + " same=" + (ac.get() == first)
-                + " overlayParent=" + ov.getParent() + " overlayAlpha=" + ov.getAlpha());
-        Activity a = ac.get();
-        android.view.ViewGroup content = a.findViewById(android.R.id.content);
-        System.out.println("INTRO-DIAG children=" + content.getChildCount() + " durationScale="
-                + android.animation.ValueAnimator.getDurationScale());
-        for (int i = 0; i < content.getChildCount(); i++) {
-            View c = content.getChildAt(i);
-            System.out.println("INTRO-DIAG child " + i + " " + c.getClass().getSimpleName() + " alpha=" + c.getAlpha()
-                    + " vis=" + c.getVisibility() + " size=" + c.getWidth() + "x" + c.getHeight());
-        }
-        android.graphics.drawable.Drawable art = a.getDrawable(R.drawable.gowtham_art);
-        System.out.println("INTRO-DIAG art=" + (art == null ? "null" : art.getIntrinsicWidth() + "x" + art.getIntrinsicHeight()));
-        shot(a.getWindow().getDecorView(), W, H, "i-intro-0");
-        int at = 0;
-        for (int ms : new int[] {400, 1000, 1700, 2900}) {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms - at));
-            at = ms;
-            shot(a.getWindow().getDecorView(), W, H, "i-intro-" + ms);
+        } finally {
+            org.robolectric.shadows.ShadowChoreographer.setPaused(false);
         }
     }
 
