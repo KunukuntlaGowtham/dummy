@@ -158,6 +158,7 @@ public class PreviewShots {
         } catch (Throwable ignored) {
         }
         org.robolectric.shadows.ShadowBuild.setManufacturer(fine ? "Xiaomi" : "Google");
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(fine ? "Asia/Kolkata" : "UTC"));
     }
 
     @Test
