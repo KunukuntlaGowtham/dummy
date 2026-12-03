@@ -105,6 +105,61 @@ public class PreviewShots {
             + " 0.350 s  row 2: ticked ✓ by a click (170 ms)\n 0.540 s  row 3: ticked ✓ by a click (190 ms)\n"
             + " ...\n 2.400 s  ⚡ All ticked - clearing the pop-ups, then Continue (or back to delete)\n";
 
+    /** NetTime as if the internet time was (or wasn't) reached, the phone {@code ahead} ms off. */
+    static void netTime(boolean synced, long ahead) throws Exception {
+        java.lang.reflect.Field at = NetTime.class.getDeclaredField("atElapsed");
+        java.lang.reflect.Field tr = NetTime.class.getDeclaredField("trueAt");
+        java.lang.reflect.Field ah = NetTime.class.getDeclaredField("phoneAhead");
+        at.setAccessible(true);
+        tr.setAccessible(true);
+        ah.setAccessible(true);
+        at.setLong(null, synced ? Math.max(1, android.os.SystemClock.elapsedRealtime()) : 0);
+        tr.setLong(null, System.currentTimeMillis());
+        ah.setLong(null, ahead);
+    }
+
+    /** The phone as the ✅ Ready check will find it: all fine, or with the usual problems. */
+    static void phone(Application app, boolean fine) throws Exception {
+        android.content.ContentResolver cr = app.getContentResolver();
+        android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                fine ? app.getPackageName() + "/.InspectorService" : "");
+        InspectorService.alive = fine;
+        android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_OFF_TIMEOUT, fine ? 120_000 : 30_000);
+        netTime(fine, fine ? 300 : 0);
+        SharedPreferences sp = app.getSharedPreferences("settings", 0);
+        sp.edit().putBoolean("test_mode", !fine).putString("book_date", fine ? "12/12/2030" : "1/11/2026")
+                .putBoolean("auto_flow", false).commit();
+        try {
+            android.os.PowerManager pm = app.getSystemService(android.os.PowerManager.class);
+            org.robolectric.Shadows.shadowOf(pm).setIgnoringBatteryOptimizations(app.getPackageName(), fine);
+            org.robolectric.Shadows.shadowOf(pm).setIsPowerSaveMode(!fine);
+        } catch (Throwable ignored) {
+        }
+        try {
+            android.os.BatteryManager bm = app.getSystemService(android.os.BatteryManager.class);
+            org.robolectric.Shadows.shadowOf(bm).setIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY, fine ? 82 : 14);
+            org.robolectric.Shadows.shadowOf(bm).setIsCharging(fine);
+        } catch (Throwable ignored) {
+        }
+        try {
+            android.app.NotificationManager nm = app.getSystemService(android.app.NotificationManager.class);
+            org.robolectric.Shadows.shadowOf(nm).setNotificationPolicyAccessGranted(true);
+            nm.setInterruptionFilter(fine ? android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                    : android.app.NotificationManager.INTERRUPTION_FILTER_ALL);
+        } catch (Throwable ignored) {
+        }
+        try {
+            android.net.ConnectivityManager cm = app.getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities nc = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+            org.robolectric.Shadows.shadowOf(nc).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            org.robolectric.Shadows.shadowOf(nc).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            org.robolectric.Shadows.shadowOf(nc).addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+            org.robolectric.Shadows.shadowOf(cm).setNetworkCapabilities(cm.getActiveNetwork(), nc);
+        } catch (Throwable ignored) {
+        }
+        org.robolectric.shadows.ShadowBuild.setManufacturer(fine ? "Xiaomi" : "Google");
+    }
+
     @Test
     public void screens() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
@@ -116,10 +171,15 @@ public class PreviewShots {
         try (FileOutputStream o = app.openFileOutput(InspectorService.REPORT_FILE, 0)) {
             o.write(SAMPLE.getBytes("UTF-8"));
         }
+        ui.edit().putInt("open_tab", 0).commit();
+        phone(app, false);
+        screen(open().getWindow().getDecorView(), "r1-ready-problems");
+        phone(app, true);
+        screen(open().getWindow().getDecorView(), "r2-ready-fine");
         String[] names = {"a1-report", "a2-settings", "a3-help"};
-        for (int tab = 0; tab < 3; tab++) {
-            ui.edit().putInt("tab", tab).commit();
-            screen(open().getWindow().getDecorView(), names[tab]);
+        for (int tab = 1; tab < 4; tab++) {
+            ui.edit().putInt("open_tab", tab).commit();
+            screen(open().getWindow().getDecorView(), names[tab - 1]);
         }
     }
 
@@ -129,11 +189,22 @@ public class PreviewShots {
         Application app = RuntimeEnvironment.getApplication();
         SharedPreferences ui = app.getSharedPreferences("settings", 0);
         signedIn(app);
-        String[] names = {"n1-report", "n2-settings"};
-        for (int tab = 0; tab < 2; tab++) {
-            ui.edit().putInt("tab", tab).commit();
+        phone(app, false);
+        String[] names = {"n0-ready", "n1-report", "n2-settings"};
+        for (int tab = 0; tab < 3; tab++) {
+            ui.edit().putInt("open_tab", tab).commit();
             shot(open().getWindow().getDecorView(), W, H, names[tab]);
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    public void narrowPhone() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        signedIn(app);
+        phone(app, true);
+        app.getSharedPreferences("settings", 0).edit().putInt("open_tab", 0).commit();
+        shot(open().getWindow().getDecorView(), 640, 1280, "s1-narrow-ready");
     }
 
     // ---- the round buttons over a TTD-like page ----------------------------------------
