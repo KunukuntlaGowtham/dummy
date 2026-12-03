@@ -144,7 +144,7 @@ public class PreviewShots {
 
     /** A round button exactly as InspectorService.floating() makes it. */
     static TextView round(Context c, String label, int colour) {
-        TextView b = new TextView(c);
+        TextView b = new Glass.RoundText(c);
         b.setText(label);
         b.setTextColor(0xFFFFFFFF);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
@@ -211,7 +211,12 @@ public class PreviewShots {
         int x = W - dp(c, 56) - dp(c, 14), k = 0;
         for (int i = 0; i < all.length; i++) {
             if (!on.contains(all[i])) continue;
-            place(cv, round(c, labels[i], colours[i]), x, H - dp(c, 56) - dp(c, bottomMargin) - dp(c, step) * k, dp(c, 56), dp(c, 56));
+            TextView rb = round(c, labels[i], colours[i]);
+            if (all[i].equals("auto") && keys.length > 3) {
+                rb.setText("🤖\nOn");
+                Glass.ring((android.graphics.drawable.GradientDrawable) rb.getBackground(), true, dm.density);
+            }
+            place(cv, rb, x, H - dp(c, 56) - dp(c, bottomMargin) - dp(c, step) * k, dp(c, 56), dp(c, 56));
             k++;
         }
         // ⚡ Fast: left of the lowest button.
