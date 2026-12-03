@@ -80,12 +80,16 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         ui = new Ui(this);
         // Black and gold: dialogs (the date picker) and the keyboard dark too.
-        setTheme(android.R.style.Theme_Material_NoActionBar);
+        setTheme(R.style.Gowtham);
         super.onCreate(savedInstanceState);
         bars();
+        // ✨ The opening: only when the app is opened fresh (not when the screen is only redrawn).
+        boolean intro = savedInstanceState == null
+                && getSharedPreferences("settings", MODE_PRIVATE).getBoolean("show_intro", true);
         // Signed out (or no valid licence): only the sign-in screen.
         if (!Auth.signedIn(this)) {
             setContentView(signInPage());
+            if (intro) Intro.play(this, ui);
             return;
         }
         Auth.refreshIfNeeded(this);
@@ -93,7 +97,7 @@ public class MainActivity extends Activity {
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, ui.wash));
+        page.setBackground(warmPage());
         header = header();
         page.addView(header);
 
@@ -110,6 +114,11 @@ public class MainActivity extends Activity {
                 sp.getInt("open_tab", 0), k -> {
                     sp.edit().putInt("open_tab", k).apply();
                     for (int i = 0; i < panes.length; i++) panes[i].setVisibility(i == k ? View.VISIBLE : View.GONE);
+                    // The tab comes in softly: a short fade and rise.
+                    panes[k].setAlpha(0f);
+                    panes[k].setTranslationY(ui.dp(14));
+                    panes[k].animate().alpha(1f).translationY(0f).setDuration(240)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
                 });
         int open = Math.max(0, Math.min(panes.length - 1, sp.getInt("open_tab", 0)));
         for (int i = 0; i < panes.length; i++) panes[i].setVisibility(i == open ? View.VISIBLE : View.GONE);
@@ -121,6 +130,40 @@ public class MainActivity extends Activity {
         insets(page, header, ui.dp(10));
         setContentView(page);
         renderReady(true);
+        if (intro) Intro.play(this, ui);
+    }
+
+    /** The page: black, warmed by a soft gold light from the top-left (as on the reference's cards). */
+    private android.graphics.drawable.Drawable warmPage() {
+        GradientDrawable light = new GradientDrawable();
+        light.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        light.setColors(new int[] {0x33FFB81C, 0x0FFFB81C, 0x00FFB81C});
+        light.setGradientCenter(0.1f, 0.02f);
+        light.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 1.05f);
+        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
+                new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, ui.wash), light});
+    }
+
+    /** The round picture (Sri Venkateswara and Padmavati) in a thin gold ring. */
+    private View badge(int sizeDp) {
+        android.widget.ImageView b = new android.widget.ImageView(this);
+        b.setImageResource(R.drawable.gowtham_badge);
+        b.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable ring = ui.gold(sizeDp);
+        ring.setShape(GradientDrawable.OVAL);
+        b.setBackground(ring);
+        int p = Math.max(1, ui.dp(sizeDp >= 60 ? 3 : 2));
+        b.setPadding(p, p, p, p);
+        b.setClipToOutline(true);
+        b.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline o) {
+                o.setOval(0, 0, v.getWidth(), v.getHeight());
+            }
+        });
+        b.setElevation(ui.dp(6));
+        b.setContentDescription("Gowtham");
+        return b;
     }
 
     @Override
@@ -211,12 +254,7 @@ public class MainActivity extends Activity {
         // A gold "G" on the left, the build as a pill on the right.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView logo = ui.display("G", 19, ui.onGold);
-        logo.setGravity(Gravity.CENTER);
-        GradientDrawable lg = ui.gold(20);
-        lg.setShape(GradientDrawable.OVAL);
-        logo.setBackground(lg);
-        top.addView(logo, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
+        top.addView(badge(46), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
         top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         TextView build = ui.chip("Build " + Updater.current(), 0xFF1C1B21, ui.accent);
         build.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
@@ -341,6 +379,7 @@ public class MainActivity extends Activity {
                 paint.run();
                 pick.accept(k);
             });
+            ui.pressScale(item);
             parts.add(new TextView[] {icon, name});
             tabViews.add(item);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
@@ -432,6 +471,15 @@ public class MainActivity extends Activity {
             readySection("Good to know", items, ReadyCheck.INFO);
             readyBox.addView(ui.footnote("Open this about 10 minutes before booking. Nothing changes by itself: "
                     + "each button opens the place to fix it. Looked at again every few seconds."));
+            if (force) {
+                for (int i = 0; i < readyBox.getChildCount(); i++) {
+                    View v = readyBox.getChildAt(i);
+                    v.setAlpha(0f);
+                    v.setTranslationY(ui.dp(18));
+                    v.animate().alpha(1f).translationY(0f).setStartDelay(70L * i).setDuration(320)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
+                }
+            }
         }
         // No time of day here: the 🕒 clock is the one to go by (a time here, redrawn every 3 s, lags it).
         if (readyTime != null) readyTime.setText("Checked just now");
@@ -471,6 +519,8 @@ public class MainActivity extends Activity {
         ab.setShape(GradientDrawable.OVAL);
         ab.setColor(0xFF141418);
         again.setBackground(ui.pressable(ab, 28));
+        again.setElevation(ui.dp(4));
+        ui.pressScale(again);
         again.setContentDescription("Check again");
         again.setOnClickListener(v -> {
             NetTime.checkIfDue();
@@ -631,7 +681,7 @@ public class MainActivity extends Activity {
         b.addView(n);
         b.setContentDescription(name);
         b.setOnClickListener(onTap);
-        return b;
+        return ui.pressScale(b);
     }
 
     private String lastReport() {
@@ -738,6 +788,9 @@ public class MainActivity extends Activity {
 
         s.addView(ui.group("🗑 Delete list · this booking only", deleteList()));
         s.addView(ui.group("🧪 Test mode", testMode(sp)));
+        s.addView(ui.group("✨ App",
+                ui.switchRow(sp, "show_intro", true, "✨", 0xFFB81C, "Intro animation",
+                        "The gold opening when the app starts - a tap skips it")));
         s.addView(ui.group("📱 Phone setup", phoneSetup()));
         s.addView(ui.group("⬆ Updates", updates()));
         s.addView(ui.group("👤 Account", account()));
@@ -751,6 +804,7 @@ public class MainActivity extends Activity {
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(6));
+        grid.addView(fastTile(sp));
         LinearLayout row = null;
         int n = InspectorService.SHOWN_KEYS.length;
         for (int i = 0; i < n; i++) {
@@ -792,9 +846,55 @@ public class MainActivity extends Activity {
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             lp.setMargins(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+            ui.pressScale(tile);
             row.addView(tile, lp);
         }
         return grid;
+    }
+
+    /** ⚡ Fast as a wide tile: its button, what it does, and shown / hidden (tap to change). */
+    private View fastTile(SharedPreferences sp) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setPadding(ui.dp(12), ui.dp(12), ui.dp(14), ui.dp(12));
+        Glass.RoundText disc = new Glass.RoundText(this);
+        disc.setText("⚡\nFast");
+        disc.setTextColor(Color.WHITE);
+        disc.setTypeface(Typeface.DEFAULT_BOLD);
+        disc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        disc.setLineSpacing(0, 0.9f);
+        disc.setGravity(Gravity.CENTER);
+        disc.setBackground(Glass.button(0xEF6C00, ui.density));
+        tile.addView(disc, new LinearLayout.LayoutParams(ui.dp(54), ui.dp(54)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(ui.dp(14), 0, ui.dp(8), 0);
+        words.addView(ui.text("⚡ Fast", 16, ui.text, true));
+        words.addView(ui.text("Tap: box by box · long-press: all at once", 13, ui.text2, false));
+        tile.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView state = ui.text("", 12.5f, ui.text2, true);
+        tile.addView(state);
+        Runnable paint = () -> {
+            boolean on = sp.getBoolean("show_fast", true);
+            disc.setAlpha(on ? 1f : 0.35f);
+            state.setText(on ? "✓ Shown" : "Hidden");
+            state.setTextColor(on ? ui.accent : ui.text2);
+            GradientDrawable bg = ui.round(on ? ui.accentSoft : ui.field, 16);
+            if (on) bg.setStroke(ui.dp(1.5f), ui.accent);
+            tile.setBackground(bg);
+            tile.setContentDescription("Fast" + (on ? ", shown" : ", hidden"));
+        };
+        paint.run();
+        tile.setOnClickListener(v -> {
+            sp.edit().putBoolean("show_fast", !sp.getBoolean("show_fast", true)).apply();
+            paint.run();
+        });
+        ui.pressScale(tile);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(6));
+        tile.setLayoutParams(lp);
+        return tile;
     }
 
     /** ⚡'s ticking speed as four choices side by side (a pause before each next box). */
@@ -1090,7 +1190,7 @@ public class MainActivity extends Activity {
         fast.addView(flowStep(PAGE3, "Page 3 · tap ⚡", "box by box, each read until it shows ☑ (up to 3 rounds for the ones that didn't)"));
         fast.addView(flowArrow());
         fast.addView(flowStep(PAGE3, "Then, by itself", "the pop-ups cleared; every box still ☑ → Continue, then Confirm. A sevak not added → back, deleted, forward, Confirm"));
-        fast.addView(note("✋ Long-press ⚡: every box clicked at once, then the same finish. Its speed: ⚙ Settings → ⚡ Fast tick. The full report: 📋 Report → ⚡ Full report."));
+        fast.addView(note("✋ Long-press ⚡: every box clicked at once, then the same finish. Its speed: ⚙ Settings → ⚡ Fast tick. Show or hide it: ⚙ Settings → Round buttons → ⚡ Fast. The full report: 📋 Report → ⚡ Full report."));
         h.addView(card("⚡ Fast tick", 0xFFEF6C00, fast));
 
         LinearLayout manual = new LinearLayout(this);
@@ -1298,14 +1398,9 @@ public class MainActivity extends Activity {
         page.setGravity(Gravity.CENTER_VERTICAL);
         page.setPadding(ui.dp(20), ui.dp(24), ui.dp(20), ui.dp(24));
 
-        TextView logo = ui.display("G", 32, ui.onGold);
-        logo.setGravity(Gravity.CENTER);
-        GradientDrawable lg = ui.gold(36);
-        lg.setShape(GradientDrawable.OVAL);
-        logo.setBackground(lg);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ui.dp(72), ui.dp(72));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ui.dp(96), ui.dp(96));
         llp.gravity = Gravity.CENTER_HORIZONTAL;
-        page.addView(logo, llp);
+        page.addView(badge(96), llp);
         TextView title = ui.display("Gowtham", 36, ui.accent);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, ui.dp(14), 0, 0);

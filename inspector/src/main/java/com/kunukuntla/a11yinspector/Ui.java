@@ -107,11 +107,36 @@ final class Ui {
      * the stacked, lifted look of the gold card.
      */
     LayerDrawable slab(Drawable top, int under, float radiusDp, float liftDp) {
-        LayerDrawable l = new LayerDrawable(new Drawable[] {round(under, radiusDp), top});
+        // A soft light across its top-left: the raised, glossy look.
+        GradientDrawable shine = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[] {0x47FFFFFF, 0x0DFFFFFF, 0x00FFFFFF});
+        shine.setCornerRadius(dp(radiusDp));
+        LayerDrawable l = new LayerDrawable(new Drawable[] {round(under, radiusDp), top, shine});
         int lift = dp(liftDp);
         l.setLayerInset(0, dp(10), lift, dp(10), 0);
         l.setLayerInset(1, 0, 0, 0, lift);
+        l.setLayerInset(2, 0, 0, 0, lift);
         return l;
+    }
+
+    /** Pressing it shrinks it a little (and lets go springs back): buttons that feel pressed. */
+    <T extends View> T pressScale(T v) {
+        v.setOnTouchListener((view, e) -> {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start();
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(160)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
+                    break;
+                default:
+                    break;
+            }
+            return false; // the tap itself still goes through
+        });
+        return v;
     }
 
     /** {@code content} that ripples when pressed (clipped to the same rounded shape). */
@@ -366,7 +391,7 @@ final class Ui {
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(18), dp(15), dp(18), dp(15));
         b.setBackground(pressable(gold(28), 28));
-        return b;
+        return pressScale(b);
     }
 
     /** A small gold pill (a row's fix button that matters). */
@@ -376,7 +401,7 @@ final class Ui {
         b.setSingleLine(true);
         b.setPadding(dp(14), dp(8), dp(14), dp(8));
         b.setBackground(pressable(gold(20), 20));
-        return b;
+        return pressScale(b);
     }
 
     /** A softer action: a dark pill with a gold edge and gold text. */
@@ -388,7 +413,7 @@ final class Ui {
         GradientDrawable g = round(0xFF201F25, 22);
         g.setStroke(Math.max(1, dp(1)), 0x66FFB81C);
         b.setBackground(pressable(g, 22));
-        return b;
+        return pressScale(b);
     }
 
     /** A red action (Sign out, Clear list). */

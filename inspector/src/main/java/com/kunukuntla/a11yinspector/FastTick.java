@@ -308,10 +308,14 @@ final class FastTick {
         return running;
     }
 
-    /** The admin's orders on ⚡: hidden (taps go through to the page) when stopped or turned off. */
+    /**
+     * ⚡ shown or hidden: hidden (taps go through to the page) when the admin stopped the phone or
+     * turned ⚡ off, or when you hid it (⚙ Settings → ⚡ Fast).
+     */
     static void applyAdmin(AccessibilityService service) {
         if (button == null) return;
-        boolean off = License.stopped(service) || License.buttonOff(service, "fast");
+        boolean off = License.stopped(service) || License.buttonOff(service, "fast")
+                || !service.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("show_fast", true);
         int want = off ? View.GONE : View.VISIBLE;
         if (button.getVisibility() == want) return;
         button.setVisibility(want);

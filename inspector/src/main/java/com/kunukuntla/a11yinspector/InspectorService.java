@@ -1420,7 +1420,9 @@ public class InspectorService extends AccessibilityService {
 
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener shownListener =
             (sp, key) -> {
-                if (key != null && key.startsWith("show_")) {
+                if ("show_fast".equals(key)) {
+                    FastTick.applyAdmin(this); // ⚡ shown / hidden from ⚙ Settings
+                } else if (key != null && key.startsWith("show_")) {
                     applyShown();
                     checkPage();
                 } else if ("test_mode".equals(key)) {
