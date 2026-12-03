@@ -13,12 +13,15 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextPaint;
 import android.text.style.CharacterStyle;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.text.style.UpdateAppearance;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -38,31 +41,39 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * ✨ The app's opening, about four seconds - Suprabhatam over the seven hills:
+ * ✨ The app's opening, about five seconds - a darshan at dawn on the seven hills:
  * <ol>
- *   <li>Night over the seven hills of Tirumala, stars twinkling, the vimana dark on the holy hill.</li>
- *   <li>Dawn: the sky warms from deep violet to saffron, the vimana catches the first gold, and the sun
- *       rises from behind the holy hill into the middle - where it blooms into a gold aura with a
- *       wave of light and a soft temple bell.</li>
- *   <li>Sri Venkateswara and Padmavati appear out of the light, from the middle out; a lotus mandala
- *       draws itself round them in gold, line by line, and slowly turns; temple rays come out.</li>
- *   <li>Seven oil lamps light one after another, from the middle out; golden embers rise from the
- *       hills; lotus, marigold and jasmine petals fall (a pushpa vrishti); sparkles twinkle.</li>
- *   <li>"Gowtham" closes in letter by letter and a gold shine runs across it; ఓం నమో వేంకటేశాయ
- *       comes word by word; two rings of light pulse out; the picture floats gently.</li>
- *   <li>Then the picture flies into the round picture in the header - which pops to take it, with
- *       a light buzz - as the dawn fades into the app.</li>
+ *   <li>Night over the seven hills of Tirumala, stars twinkling; a conch sounds as the day breaks -
+ *       the sky warms to saffron, the vimana on the holy hill catches the first gold, the sun rises
+ *       from behind it into the middle of the screen.</li>
+ *   <li>Out of the sun's light the golden doors of the sanctum take shape - the conch on one door,
+ *       the discus on the other, a crest of flames with the Tirunamam over them, a toran of
+ *       marigolds and mango leaves dropping onto the lintel - and a line of light glows between them;
+ *       seven oil lamps light below.</li>
+ *   <li>The temple bell rings and the doors swing open: light pours out - a white flash, a wave of
+ *       light, temple rays - and there are Sri Venkateswara and Padmavati. We pass in through the
+ *       doorway; a lotus mandala draws itself round them in gold, ringed with living flames.</li>
+ *   <li>The conch and the turning discus come out of the light beside them, in their flames; the
+ *       aarti - a camphor flame on a brass plate - goes round them twice, the aarti bell ringing;
+ *       petals and tulasi leaves fall (a pushpa vrishti); sparkles twinkle; rings of light pulse.</li>
+ *   <li>"Gowtham" closes in letter by letter, a gold shine running across it; ఏడుకొండలవాడా వెంకటరమణా ·
+ *       గోవిందా గోవిందా comes word by word.</li>
+ *   <li>Then the picture flies into the round picture in the header - which pops to take it, with a
+ *       light buzz and a last soft bell - as the dawn fades into the app.</li>
  * </ol>
- * A tap skips it. Played when the app is opened fresh (not when the screen is only redrawn, not
- * when the phone's animations are off), unless ⚙ Settings → Intro animation is off; the bell
- * only when ⚙ Settings → Intro bell is on and the phone isn't silent, on vibrate or Do Not Disturb.
+ * A tap skips it (and quiets its sound). Played when the app is opened fresh (not when the screen
+ * is only redrawn, not when the phone's animations are off), unless ⚙ Settings → Intro animation is
+ * off; its sound only when ⚙ Settings → Intro sounds is on and the phone isn't silent, on vibrate
+ * or Do Not Disturb.
  */
 final class Intro {
 
     /** When the picture flies to its place (ms), and how long that takes. */
-    private static final long LEAVE_AT = 3350, LAND_MS = 580;
-    /** When the sun has risen and blooms (ms). */
-    private static final long BLOOM = 920;
+    private static final long LEAVE_AT = 4700, LAND_MS = 580;
+    /** The conch, the doors opening (the bell), the picture shown behind the shut doors (ms). */
+    private static final long CONCH_AT = 250, OPEN = (long) Temple.OPEN_FROM, ART_SHOWN = 1300;
+    /** The whole clock (ms). */
+    private static final long CLOCK = 5900;
 
     private Intro() {
     }
@@ -74,8 +85,9 @@ final class Intro {
     static void play(Activity a, Ui ui, View land) {
         if (!ValueAnimator.areAnimatorsEnabled()) return; // animations off on this phone: no opening
         Context c = a;
-        boolean bellOn = a.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("intro_bell", true);
-        Bell.Ready bell = bellOn ? new Bell.Ready(c) : null;
+        boolean soundOn = a.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("intro_bell", true);
+        Bell.Track sound = soundOn ? new Bell.Track(c, (int) CONCH_AT, (int) OPEN, (int) Temple.Darshan.AARTI_FROM,
+                (int) Temple.Darshan.AARTI_TO, (int) (LEAVE_AT + LAND_MS)) : null;
 
         FrameLayout overlay = new FrameLayout(c);
         overlay.setBackgroundColor(0xFF03030A);
@@ -124,6 +136,8 @@ final class Intro {
         core.setAlpha(0f);
         stage.addView(core, new FrameLayout.LayoutParams(Math.round(stageSize * 0.36f), Math.round(stageSize * 0.36f), Gravity.CENTER));
         Reveal reveal = new Reveal(c);
+        reveal.setReveal(1f);
+        reveal.setAlpha(0f); // shown once the doors are shut in front of it
         ImageView art = new ImageView(c);
         art.setImageResource(R.drawable.gowtham_art);
         art.setAdjustViewBounds(true);
@@ -138,29 +152,39 @@ final class Intro {
         title.setShadowLayer(ui.dp(14), 0, 0, 0x99FFB81C);
         title.setAlpha(0f);
         column.addView(title, new LinearLayout.LayoutParams(Math.max(stageSize, ui.dp(300)), ViewGroup.LayoutParams.WRAP_CONTENT));
-        // ఓం నమో వేంకటేశాయ, word by word.
-        String words = "ఓం నమో వేంకటేశాయ";
+        // ఏడుకొండలవాడా వెంకటరమణా · గోవిందా గోవిందా - the pilgrims' cry - word by word.
+        String words = "ఏడుకొండలవాడా వెంకటరమణా\nగోవిందా గోవిందా";
+        int nl = words.indexOf('\n');
         SpannableString chantText = new SpannableString(words);
+        chantText.setSpan(new RelativeSizeSpan(1.22f), nl + 1, words.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        chantText.setSpan(new StyleSpan(Typeface.BOLD), nl + 1, words.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         List<Fade> fades = new ArrayList<>();
         int from = 0;
-        for (String word : words.split(" ")) {
+        for (String word : words.split("[ \n]")) {
             int at = words.indexOf(word, from);
             Fade f = new Fade(0xFFFFD25E);
             chantText.setSpan(f, at, at + word.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             fades.add(f);
             from = at + word.length();
         }
-        TextView chant = ui.text("", 17, 0xFFFFD25E, false);
+        TextView chant = ui.text("", 16, 0xFFFFD25E, false);
         chant.setText(chantText);
         chant.setGravity(Gravity.CENTER);
-        chant.setLetterSpacing(0.04f);
+        chant.setLetterSpacing(0.03f);
+        chant.setLineSpacing(ui.dp(3), 1f);
         chant.setShadowLayer(ui.dp(8), 0, 0, 0x80FF9A00);
-        chant.setPadding(0, ui.dp(6), 0, 0);
+        chant.setPadding(0, ui.dp(4), 0, 0);
         column.addView(chant);
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         clp.topMargin = Math.max(0, Math.round(screenH * 0.38f - stageSize / 2f));
         overlay.addView(column, clp);
+
+        Temple temple = new Temple(c, ui.density);
+        temple.setAlpha(0f);
+        overlay.addView(temple, full()); // the doors, in front of the picture until they open
+        Temple.Darshan darshan = new Temple.Darshan(c, ui.density);
+        overlay.addView(darshan, full());
 
         Particles particles = new Particles(c, ui.density);
         overlay.addView(particles, full()); // the petals fall in front of everything
@@ -177,6 +201,8 @@ final class Intro {
             scene.centre(cx, cy);
             rays.centre(cx, cy);
             particles.centre(cx, cy);
+            temple.centre(cx, cy, stage.getWidth());
+            darshan.centre(cx, cy, stage.getWidth());
         });
 
         List<Animator> running = new ArrayList<>();
@@ -186,67 +212,67 @@ final class Intro {
             overlay.postDelayed(r, ms);
         };
 
-        // One clock drives everything drawn by hand: the sky, the hills, the lamps, the embers,
-        // the mandala, the petals and sparkles, and the chant's words.
-        ValueAnimator clock = ValueAnimator.ofFloat(0f, 4400f);
-        clock.setDuration(4400);
+        // One clock drives everything drawn by hand: the sky, the hills, the lamps, the embers, the
+        // doors, the mandala and its flames, the conch, the discus, the aarti, the petals and
+        // sparkles, and the chant's words.
+        long[] chantAt = {3250, 3480, 3800, 4020};
+        ValueAnimator clock = ValueAnimator.ofFloat(0f, CLOCK);
+        clock.setDuration(CLOCK);
         clock.setInterpolator(new LinearInterpolator());
         clock.addUpdateListener(v -> {
             float ms = (float) v.getAnimatedValue();
             scene.setTime(ms);
-            particles.setTime(ms - 1100);
-            mandala.setProgress(IntroScene.clamp((ms - 1050) / 1250f));
-            mandala.setRotation(ms / 4400f * 16f);
-            for (int i = 0; i < fades.size(); i++) fades.get(i).alpha = IntroScene.clamp((ms - 1950 - i * 230) / 380f);
+            temple.setTime(ms);
+            darshan.setTime(ms);
+            particles.setTime(ms - 2400);
+            mandala.setTime(ms);
+            mandala.setProgress(IntroScene.clamp((ms - 2150) / 1250f));
+            mandala.setRotation(ms / CLOCK * 18f);
+            for (int i = 0; i < fades.size(); i++) {
+                fades.get(i).alpha = IntroScene.clamp((ms - chantAt[Math.min(i, chantAt.length - 1)]) / 380f);
+            }
             chant.invalidate();
         });
         clock.start();
         running.add(clock);
 
-        // The bloom: the risen sun becomes the aura, its white-hot core flashes, a wave of light runs out, the bell.
+        // Behind the shut doors, the picture is there.
+        at.accept(ART_SHOWN, () -> reveal.setAlpha(1f));
+
+        // The doors open: light pours out - the aura grows, a white-hot flash, a wave of light (the bell is in the sound).
         aura.setScaleX(0.35f);
         aura.setScaleY(0.35f);
-        aura.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(BLOOM - 120).setDuration(900)
+        aura.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(OPEN - 60).setDuration(950)
                 .setInterpolator(new OvershootInterpolator(0.9f)).start();
         core.setScaleX(0.3f);
         core.setScaleY(0.3f);
-        core.animate().alpha(1f).scaleX(1.5f).scaleY(1.5f).setStartDelay(BLOOM - 60).setDuration(360)
+        core.animate().alpha(1f).scaleX(1.6f).scaleY(1.6f).setStartDelay(OPEN + 40).setDuration(380)
                 .setInterpolator(new DecelerateInterpolator(2f))
-                .withEndAction(() -> core.animate().alpha(0f).scaleX(2.3f).scaleY(2.3f).setStartDelay(0).setDuration(560).start())
+                .withEndAction(() -> core.animate().alpha(0f).scaleX(2.4f).scaleY(2.4f).setStartDelay(0).setDuration(600).start())
                 .start();
-        at.accept(BLOOM, () -> {
-            spread(wave, 0.25f, 2.8f, 0.95f, 820);
-            if (bell != null) bell.ring(0.45f);
-        });
+        at.accept(OPEN + 120, () -> spread(wave, 0.25f, 2.8f, 0.95f, 900));
 
         // The rays come out of the light and turn slowly.
         rays.setScaleX(0.55f);
         rays.setScaleY(0.55f);
-        rays.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(BLOOM + 40).setDuration(900)
+        rays.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(OPEN + 100).setDuration(1000)
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
-        ValueAnimator turn = ValueAnimator.ofFloat(0f, 40f);
-        turn.setDuration(4400);
+        ValueAnimator turn = ValueAnimator.ofFloat(0f, 50f);
+        turn.setDuration(CLOCK);
         turn.setInterpolator(new LinearInterpolator());
         turn.addUpdateListener(v -> rays.setRotation((float) v.getAnimatedValue()));
         turn.start();
         running.add(turn);
 
-        // The light uncovers the picture from its middle out.
-        reveal.setScaleX(0.9f);
-        reveal.setScaleY(0.9f);
-        reveal.animate().scaleX(1f).scaleY(1f).setStartDelay(BLOOM + 60).setDuration(1100)
+        // The picture comes forward a little into the light.
+        reveal.setScaleX(0.92f);
+        reveal.setScaleY(0.92f);
+        reveal.animate().scaleX(1f).scaleY(1f).setStartDelay(OPEN + 200).setDuration(1300)
                 .setInterpolator(new OvershootInterpolator(1.05f)).start();
-        ValueAnimator uncover = ValueAnimator.ofFloat(0f, 1f);
-        uncover.setStartDelay(BLOOM + 60);
-        uncover.setDuration(950);
-        uncover.setInterpolator(new AccelerateDecelerateInterpolator());
-        uncover.addUpdateListener(v -> reveal.setReveal((float) v.getAnimatedValue()));
-        uncover.start();
-        running.add(uncover);
 
         // Then it floats, gently.
         ValueAnimator floating = ValueAnimator.ofFloat(0f, 1f);
-        floating.setStartDelay(2100);
+        floating.setStartDelay(3000);
         floating.setDuration(2400);
         floating.setRepeatCount(ValueAnimator.INFINITE);
         floating.setInterpolator(new LinearInterpolator());
@@ -256,7 +282,7 @@ final class Intro {
         // "Gowtham" closes in letter by letter, then a gold shine runs across it.
         title.setTranslationY(ui.dp(16));
         ValueAnimator letters = ValueAnimator.ofFloat(0.55f, -0.01f);
-        letters.setStartDelay(1600);
+        letters.setStartDelay(3000);
         letters.setDuration(750);
         letters.setInterpolator(new DecelerateInterpolator(1.8f));
         letters.addUpdateListener(v -> {
@@ -267,11 +293,11 @@ final class Intro {
         });
         letters.start();
         running.add(letters);
-        at.accept(2450L, () -> running.add(shine(title, ui)));
+        at.accept(3850L, () -> running.add(shine(title, ui)));
 
         // Two rings of light pulse out from the picture.
-        at.accept(2050L, () -> spread(pulse1, 0.9f, 1.75f, 0.75f, 1100));
-        at.accept(2500L, () -> spread(pulse2, 0.9f, 1.75f, 0.6f, 1100));
+        at.accept(3500L, () -> spread(pulse1, 0.9f, 1.75f, 0.75f, 1100));
+        at.accept(4000L, () -> spread(pulse2, 0.9f, 1.75f, 0.6f, 1100));
 
         // The end: the picture flies into the header's round picture as the dawn fades - or a tap skips.
         boolean[] gone = {false};
@@ -279,10 +305,10 @@ final class Intro {
             if (gone[0]) return;
             gone[0] = true;
             for (Runnable r : later) overlay.removeCallbacks(r);
-            if (bell != null) bell.cancel();
+            if (sound != null && quick) sound.fadeOut(); // left to ring out when the picture flies home
             floating.cancel();
             long fadeMs = quick ? 260 : 540;
-            View[] fading = {scene, rays, particles, title, chant, aura, mandala, pulse1, pulse2, wave};
+            View[] fading = {scene, rays, particles, title, chant, aura, mandala, pulse1, pulse2, wave, darshan};
             float[] was = new float[fading.length];
             for (int i = 0; i < fading.length; i++) was[i] = fading[i].getAlpha();
             int bg = 0xFF03030A;
@@ -292,11 +318,13 @@ final class Intro {
                 float k = (float) v.getAnimatedValue();
                 overlay.setBackgroundColor(((Math.round(255 * k)) << 24) | (bg & 0xFFFFFF));
                 for (int i = 0; i < fading.length; i++) fading[i].setAlpha(was[i] * k);
+                temple.setFade(k); // its own clock sets its see-through-ness; this dims that
             });
             Runnable remove = () -> {
                 for (Animator an : running) an.cancel();
                 ViewGroup parent = (ViewGroup) overlay.getParent();
                 if (parent != null) parent.removeView(overlay);
+                temple.release();
             };
             boolean flies = !quick && land != null && land.isShown() && land.getWidth() > 0 && reveal.getWidth() > 0;
             if (flies) {
@@ -477,14 +505,15 @@ final class Intro {
         }
     }
 
-    /** The petal shower (lotus pink, marigold, jasmine) and the twinkling sparkles round the picture. */
+    /** The flower shower (lotus pink, marigold, jasmine, tulasi leaves) and the twinkling sparkles round the picture. */
     static final class Particles extends View {
 
         private static final int[] PETAL_COLOURS = {0xFFFF7EB6, 0xFFFFB0D0, 0xFFFF5C9E, 0xFFFFA51F, 0xFFFF8C00, 0xFFFFC94D, 0xFFFFF4DC};
+        private static final int[] TULASI = {0xFF3E8E41, 0xFF2E7D32, 0xFF558B2F};
         private final float d;
-        private final float[][] petals; // x (0..1), delay, fall time, size, colour, sway, sway speed, phase, spin, start angle
+        private final float[][] petals; // x (0..1), delay, fall time, size, colour, sway, sway speed, phase, spin, start angle, leaf (1)
         private final float[][] stars;  // angle, distance, size, delay
-        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), vein = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path petal = new Path(), star = new Path();
         private float t, cx = -1, cy = -1;
 
@@ -492,13 +521,18 @@ final class Intro {
             super(c);
             d = density;
             Random rnd = new Random(108); // the same shower every time
-            petals = new float[44][];
+            petals = new float[52][];
             for (int i = 0; i < petals.length; i++) {
+                boolean leaf = i % 5 == 0; // every fifth a tulasi leaf
                 petals[i] = new float[] {rnd.nextFloat() * 1.1f - 0.05f, rnd.nextFloat() * 1600, 2300 + rnd.nextFloat() * 1500,
-                        (6 + rnd.nextFloat() * 7) * d, PETAL_COLOURS[rnd.nextInt(PETAL_COLOURS.length)],
+                        (6 + rnd.nextFloat() * 7) * d * (leaf ? 0.85f : 1f),
+                        leaf ? TULASI[rnd.nextInt(TULASI.length)] : PETAL_COLOURS[rnd.nextInt(PETAL_COLOURS.length)],
                         (10 + rnd.nextFloat() * 26) * d, 1.2f + rnd.nextFloat() * 1.6f, rnd.nextFloat() * 6.28f,
-                        (rnd.nextFloat() - 0.5f) * 540, rnd.nextFloat() * 360};
+                        (rnd.nextFloat() - 0.5f) * 540, rnd.nextFloat() * 360, leaf ? 1 : 0};
             }
+            vein.setStyle(Paint.Style.STROKE);
+            vein.setStrokeWidth(0.11f);
+            vein.setColor(0xCCB9E39A);
             stars = new float[16][];
             for (int i = 0; i < stars.length; i++) {
                 stars[i] = new float[] {rnd.nextFloat() * 6.283f, (95 + rnd.nextFloat() * 95) * d, (4 + rnd.nextFloat() * 6) * d,
@@ -549,6 +583,10 @@ final class Intro {
                 // Turning in the air: one side narrows and widens.
                 canvas.scale(size * (0.45f + 0.55f * Math.abs((float) Math.cos(u * 7 + p[7]))), size);
                 canvas.drawPath(petal, fill);
+                if (p[10] > 0) { // a tulasi leaf: its pale middle vein
+                    vein.setAlpha(Math.round(200 * a));
+                    canvas.drawLine(0, -0.8f, 0, 0.85f, vein);
+                }
                 canvas.restore();
             }
             if (cx < 0) return;
