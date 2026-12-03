@@ -1030,6 +1030,7 @@ public class MainActivity extends Activity {
         start.addView(numbered(3, "Open the TTD app. The round buttons float at the side - drag them anywhere."));
         start.addView(numbered(4, "On the sevaks list, long-press 🤖 once: \"this is page 1\" (locked - Back never goes past it)."));
         start.addView(numbered(5, "Tap ▶ Go on any page - it runs the rest by itself."));
+        start.addView(numbered(6, "About 10 minutes before booking: open ✅ Ready and fix anything red or orange."));
         h.addView(card("🚀 Getting started", 0xFF2E7D32, start));
 
         LinearLayout flow = new LinearLayout(this);
