@@ -3,11 +3,11 @@ package com.kunukuntla.a11yinspector;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -22,45 +22,36 @@ import java.util.List;
 import java.util.function.IntConsumer;
 
 /**
- * The app screen's look, in one place: a palette that follows the phone's light or dark mode,
- * and the pieces every screen is built from - grouped cards with titled sections, rows with an
- * icon, switches, a segmented control, a pick-one list and buttons. (The round buttons over the
- * TTD page keep their own look: {@link Glass}.)
+ * The app screen's look, in one place: black and saffron gold (the temple's gold) - near-black
+ * pages, softly lit dark cards with big round corners, gold pills and switches, and a raised
+ * gold card for what matters most. The pieces every screen is built from: titled card sections,
+ * rows with a round icon, switches, a segmented control, a pick-one list and pill buttons. (The
+ * round buttons over the TTD page keep their own look: {@link Glass}.)
  */
 final class Ui {
 
     final Context c;
-    final boolean dark;
+    /** Always dark: black and gold. */
+    final boolean dark = true;
     final float density;
 
     /** The page behind the cards, the cards, the thin lines between rows. */
-    final int bg, card, line;
+    final int bg = 0xFF0B0B0E, card = 0xFF17171C, line = 0xFF26262D;
     /** Main text, secondary text. */
-    final int text, text2;
-    /** The accent (indigo, as the app always had), its soft tint, and the boxes you type in. */
-    final int accent, accentSoft, field;
-    final int green, red, orange;
-    /** The header's wash: dark indigo to blue. */
-    final int[] wash;
+    final int text = 0xFFF5F5F7, text2 = 0xFF9C9CA6;
+    /** The accent (saffron gold), its soft tint, and the boxes you type in. */
+    final int accent = 0xFFFFB81C, accentSoft = 0x24FFB81C, field = 0xFF1F1F26;
+    final int green = 0xFF32D74B, red = 0xFFFF453A, orange = 0xFFFF9F0A;
+    /** Gold's light top and deep bottom (gradients), the layer under a raised gold card, text on gold. */
+    final int goldLight = 0xFFFFD25E, goldDeep = 0xFFF59E00, goldUnder = 0xFF9C5A00, onGold = 0xFF17130A;
+    /** The white card (and the layer under it), and text on it. */
+    final int paper = 0xFFF7F7F9, paperUnder = 0xFF8E8E96, onPaper = 0xFF141418;
+    /** The page's wash: black, a breath of warm grey, black. */
+    final int[] wash = {0xFF0B0B0E, 0xFF15141A, 0xFF0B0B0E};
 
     Ui(Context c) {
         this.c = c;
-        dark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
         density = c.getResources().getDisplayMetrics().density;
-        bg = dark ? 0xFF000000 : 0xFFF2F2F7;
-        card = dark ? 0xFF1C1C1E : 0xFFFFFFFF;
-        line = dark ? 0xFF38383A : 0xFFE3E3E8;
-        text = dark ? 0xFFF5F5F7 : 0xFF1C1C1E;
-        text2 = dark ? 0xFF98989F : 0xFF6C6C70;
-        accent = dark ? 0xFF8E8CFF : Glass.ACCENT;
-        accentSoft = dark ? 0x338E8CFF : 0x165856D6;
-        field = dark ? 0xFF2C2C2E : 0xFFF2F2F7;
-        green = dark ? 0xFF30D158 : 0xFF248A3D;
-        red = dark ? 0xFFFF453A : 0xFFD70015;
-        orange = dark ? 0xFFFF9F0A : 0xFFC93400;
-        wash = dark ? new int[] {0xFF17134A, 0xFF2B2878, 0xFF1A3F6E}
-                : new int[] {0xFF3A2FA8, 0xFF5856D6, 0xFF3D8BD9};
     }
 
     int dp(float v) {
@@ -76,6 +67,15 @@ final class Ui {
         t.setTextColor(colour);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setLineSpacing(dp(2), 1f);
+        return t;
+    }
+
+    /** A big, heavy title ("Gowtham", "Ready to book"). */
+    TextView display(String s, float sp, int colour) {
+        TextView t = text(s, sp, colour, false);
+        t.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL));
+        t.setLetterSpacing(-0.01f);
+        t.setLineSpacing(0, 1f);
         return t;
     }
 
@@ -95,35 +95,61 @@ final class Ui {
         return g;
     }
 
+    /** A vertical gold gradient, rounded. */
+    GradientDrawable gold(float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {goldLight, accent, goldDeep});
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    /**
+     * A raised card: {@code top} sitting on a deeper layer that shows {@code liftDp} below it -
+     * the stacked, lifted look of the gold card.
+     */
+    LayerDrawable slab(Drawable top, int under, float radiusDp, float liftDp) {
+        LayerDrawable l = new LayerDrawable(new Drawable[] {round(under, radiusDp), top});
+        int lift = dp(liftDp);
+        l.setLayerInset(0, dp(10), lift, dp(10), 0);
+        l.setLayerInset(1, 0, 0, 0, lift);
+        return l;
+    }
+
     /** {@code content} that ripples when pressed (clipped to the same rounded shape). */
     Drawable pressable(int colour, float radiusDp) {
-        int ripple = dark ? 0x33FFFFFF : 0x1F000000;
-        return new RippleDrawable(ColorStateList.valueOf(ripple), round(colour, radiusDp), round(Color.WHITE, radiusDp));
+        return new RippleDrawable(ColorStateList.valueOf(0x33FFB81C), round(colour, radiusDp), round(Color.WHITE, radiusDp));
+    }
+
+    /** {@code d} that ripples when pressed. */
+    Drawable pressable(Drawable d, float radiusDp) {
+        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), d, round(Color.WHITE, radiusDp));
     }
 
     /** Only a ripple when pressed, nothing drawn at rest (a row inside a rounded card keeps the card's corners). */
     Drawable rippleOnly() {
-        int ripple = dark ? 0x33FFFFFF : 0x1F000000;
-        return new RippleDrawable(ColorStateList.valueOf(ripple), null, new android.graphics.drawable.ColorDrawable(Color.WHITE));
+        return new RippleDrawable(ColorStateList.valueOf(0x26FFB81C), null, new android.graphics.drawable.ColorDrawable(Color.WHITE));
     }
 
     // ---- cards and sections --------------------------------------------------------------
 
-    /** A section: a small grey title over a rounded card holding {@code rows} (thin lines between them). */
+    /** A section: a small gold title over a rounded dark card holding {@code rows} (thin lines between them). */
     LinearLayout group(String title, View... rows) {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         if (title != null) {
-            TextView t = text(title.toUpperCase(java.util.Locale.ROOT), 12.5f, text2, true);
-            t.setLetterSpacing(0.04f);
-            t.setPadding(dp(32), dp(18), dp(24), dp(7));
+            TextView t = text(title.toUpperCase(java.util.Locale.ROOT), 12, accent, true);
+            t.setLetterSpacing(0.1f);
+            t.setPadding(dp(30), dp(20), dp(24), dp(8));
             box.addView(t);
         }
         LinearLayout card = cardBox();
         boolean first = true;
         for (View r : rows) {
             if (r == null) continue;
-            if (!first) card.addView(hairline(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.6f))));
+            if (!first) {
+                LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.6f)));
+                hl.setMargins(dp(62), 0, dp(14), 0);
+                card.addView(hairline(), hl);
+            }
             card.addView(r);
             first = false;
         }
@@ -137,15 +163,17 @@ final class Ui {
     /** A note under a section's card (small, grey). */
     TextView footnote(String s) {
         TextView t = text(s, 12.5f, text2, false);
-        t.setPadding(dp(32), dp(6), dp(28), 0);
+        t.setPadding(dp(30), dp(8), dp(28), 0);
         return t;
     }
 
+    /** A dark card: big round corners, a faint lit edge. */
     LinearLayout cardBox() {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable g = round(this.card, 16);
-        if (!dark) g.setStroke(Math.max(1, dp(0.6f)), 0x14000000);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFF1B1B21, this.card});
+        g.setCornerRadius(dp(22));
+        g.setStroke(Math.max(1, dp(0.8f)), 0xFF2A2A32);
         card.setBackground(g);
         card.setClipToOutline(true);
         return card;
@@ -168,15 +196,25 @@ final class Ui {
 
     // ---- rows ----------------------------------------------------------------------------
 
-    /** The small rounded square with an emoji, coloured like iOS's settings icons. */
+    /** A round icon: the emoji on a dark disc with a gold ring (the reference's gold icons). */
     TextView icon(String emoji, int colour) {
         TextView i = new TextView(c);
         i.setText(emoji);
         i.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         i.setGravity(Gravity.CENTER);
         i.setTextColor(Color.WHITE);
-        i.setBackground(round(colour | 0xFF000000, 8));
+        i.setBackground(iconDisc(accent));
         return i;
+    }
+
+    /** An icon's disc tinted {@code colour} (a status: green, orange, red, grey). */
+    GradientDrawable iconDisc(int colour) {
+        int rgb = colour & 0xFFFFFF;
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(0x24000000 | rgb);
+        d.setStroke(Math.max(1, dp(1)), 0x73000000 | rgb);
+        return d;
     }
 
     /**
@@ -186,11 +224,11 @@ final class Ui {
     LinearLayout row(String emoji, int iconColour, String title, String sub, View end, View.OnClickListener onTap) {
         LinearLayout r = new LinearLayout(c);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setMinimumHeight(dp(52));
-        r.setPadding(dp(14), dp(10), dp(14), dp(10));
+        r.setMinimumHeight(dp(56));
+        r.setPadding(dp(14), dp(11), dp(14), dp(11));
         if (emoji != null) {
             TextView ic = icon(emoji, iconColour);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(36), dp(36));
             ilp.rightMargin = dp(12);
             r.addView(ic, ilp);
         }
@@ -219,7 +257,7 @@ final class Ui {
 
     /** "›" at a row's end (it opens something). */
     TextView chevron() {
-        return text("›", 22, dark ? 0xFF5A5A5F : 0xFFC4C4C7, false);
+        return text("›", 22, 0xFF5A5A62, false);
     }
 
     /** A value at a row's end ("Fastest", "On"). */
@@ -227,22 +265,18 @@ final class Ui {
         return text(s, 15, text2, false);
     }
 
-    /**
-     * An iOS-like switch: a solid rounded track (the accent when on, grey when off) and a white
-     * knob - not Android's see-through track, which looks off even when on.
-     */
+    /** A gold switch: a solid gold track when on, dark grey when off, and a white knob. */
     Switch toggle(boolean on) {
         Switch s = new Switch(c);
         s.setShowText(false);
         int[][] states = {{android.R.attr.state_checked}, {}};
         GradientDrawable track = new GradientDrawable();
         track.setCornerRadius(dp(14));
-        track.setColor(new ColorStateList(states, new int[] {accent, dark ? 0xFF39393D : 0xFFE3E3E8}));
-        track.setSize(dp(48), dp(28));
+        track.setColor(new ColorStateList(states, new int[] {accent, 0xFF3A3A42}));
+        track.setSize(dp(50), dp(28));
         GradientDrawable knob = new GradientDrawable();
         knob.setShape(GradientDrawable.OVAL);
-        knob.setColor(Color.WHITE);
-        knob.setStroke(Math.max(1, dp(0.5f)), 0x26000000);
+        knob.setColor(new ColorStateList(states, new int[] {onGold, Color.WHITE}));
         knob.setSize(dp(24), dp(24));
         s.setTrackDrawable(track);
         s.setThumbDrawable(new android.graphics.drawable.InsetDrawable(knob, dp(2)));
@@ -258,33 +292,26 @@ final class Ui {
         Switch s = toggle(sp.getBoolean(key, byDefault));
         s.setContentDescription(title);
         s.setOnCheckedChangeListener((v, on) -> sp.edit().putBoolean(key, on).apply());
-        LinearLayout r = row(emoji, iconColour, title, sub, s, v -> s.toggle());
-        return r;
+        return row(emoji, iconColour, title, sub, s, v -> s.toggle());
     }
 
     /**
-     * Options side by side, one chosen (Fastest | Fast | Medium | Slow). {@code pick} gets the
-     * index tapped.
+     * Options side by side, one chosen (Fastest | Fast | Medium | Slow) - the chosen one a gold
+     * pill. {@code pick} gets the index tapped.
      */
     LinearLayout segmented(String[] names, int chosen, IntConsumer pick) {
         LinearLayout seg = new LinearLayout(c);
-        seg.setPadding(dp(2), dp(2), dp(2), dp(2));
-        seg.setBackground(round(dark ? 0xFF2C2C2E : 0xFFE9E9EE, 10));
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        seg.setBackground(round(field, 16));
         List<TextView> parts = new ArrayList<>();
         int[] at = {chosen};
         Runnable paint = () -> {
             for (int i = 0; i < parts.size(); i++) {
                 TextView p = parts.get(i);
                 boolean on = i == at[0];
-                p.setTextColor(on ? text : text2);
+                p.setTextColor(on ? onGold : text2);
                 p.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                if (on) {
-                    GradientDrawable g = round(dark ? 0xFF636366 : Color.WHITE, 8);
-                    if (!dark) g.setStroke(Math.max(1, dp(0.5f)), 0x1A000000);
-                    p.setBackground(g);
-                } else {
-                    p.setBackground(null);
-                }
+                p.setBackground(on ? gold(13) : null);
                 p.setContentDescription(names[i] + (on ? ", chosen" : ""));
             }
         };
@@ -293,7 +320,7 @@ final class Ui {
             TextView p = text(names[i], 13.5f, text2, false);
             p.setGravity(Gravity.CENTER);
             p.setSingleLine(true);
-            p.setPadding(dp(4), dp(7), dp(4), dp(7));
+            p.setPadding(dp(4), dp(8), dp(4), dp(8));
             p.setOnClickListener(v -> {
                 at[0] = k;
                 paint.run();
@@ -306,7 +333,7 @@ final class Ui {
         return seg;
     }
 
-    /** One of several rows to pick (a ✓ at the chosen one); {@code pick} gets the index tapped. */
+    /** One of several rows to pick (a gold ✓ at the chosen one); {@code pick} gets the index tapped. */
     List<View> pickList(String[] names, int chosen, IntConsumer pick) {
         List<View> rows = new ArrayList<>();
         List<TextView> ticks = new ArrayList<>();
@@ -316,7 +343,8 @@ final class Ui {
             TextView tick = text("✓", 17, accent, true);
             ticks.add(tick);
             LinearLayout r = row(null, 0, names[i], null, tick, null);
-            r.setMinimumHeight(dp(46));
+            r.setMinimumHeight(dp(48));
+            r.setPadding(dp(18), dp(10), dp(16), dp(10));
             r.setBackground(rippleOnly());
             r.setOnClickListener(v -> {
                 at[0] = k;
@@ -332,22 +360,34 @@ final class Ui {
 
     // ---- buttons -------------------------------------------------------------------------
 
-    /** The main action: accent fill, white bold text, full width. */
+    /** The main action: a gold pill, dark bold text, full width. */
     TextView primary(String label) {
-        TextView b = text(label, 16, Color.WHITE, true);
+        TextView b = text(label, 16, onGold, true);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(16), dp(14), dp(16), dp(14));
-        b.setBackground(pressable(accent, 14));
+        b.setPadding(dp(18), dp(15), dp(18), dp(15));
+        b.setBackground(pressable(gold(28), 28));
         return b;
     }
 
-    /** A softer action: tinted fill, accent text. */
+    /** A small gold pill (a row's fix button that matters). */
+    TextView goldPill(String label) {
+        TextView b = text(label, 14, onGold, true);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+        b.setBackground(pressable(gold(20), 20));
+        return b;
+    }
+
+    /** A softer action: a dark pill with a gold edge and gold text. */
     TextView tonal(String label) {
         TextView b = text(label, 14.5f, accent, true);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
-        b.setPadding(dp(14), dp(10), dp(14), dp(10));
-        b.setBackground(pressable(dark ? 0xFF2C2C2E : 0xFFEEEDFB, 12));
+        b.setPadding(dp(16), dp(10), dp(16), dp(10));
+        GradientDrawable g = round(0xFF201F25, 22);
+        g.setStroke(Math.max(1, dp(1)), 0x66FFB81C);
+        b.setBackground(pressable(g, 22));
         return b;
     }
 
@@ -355,7 +395,9 @@ final class Ui {
     TextView destructive(String label) {
         TextView b = tonal(label);
         b.setTextColor(red);
-        b.setBackground(pressable(dark ? 0xFF3A1D1D : 0xFFFDECEC, 12));
+        GradientDrawable g = round(0xFF241717, 22);
+        g.setStroke(Math.max(1, dp(1)), 0x66FF453A);
+        b.setBackground(pressable(g, 22));
         return b;
     }
 
@@ -370,12 +412,12 @@ final class Ui {
         return r;
     }
 
-    /** A small rounded label (status in the header, "Shown" under a button). */
+    /** A small pill label (the header's state, "Shown" under a button). */
     TextView chip(String s, int fill, int colour) {
         TextView t = text(s, 13, colour, true);
         t.setSingleLine(true);
-        t.setPadding(dp(11), dp(6), dp(11), dp(6));
-        t.setBackground(round(fill, 14));
+        t.setPadding(dp(12), dp(7), dp(12), dp(7));
+        t.setBackground(round(fill, 18));
         return t;
     }
 }
