@@ -166,6 +166,7 @@ public class PreviewShots {
     public void screens() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         SharedPreferences ui = app.getSharedPreferences("settings", 0);
+        ui.edit().putBoolean("show_intro", false).commit();
         app.getSharedPreferences("auth", 0).edit().clear().commit();
         screen(open().getWindow().getDecorView(), "a0-signin");
 
@@ -173,7 +174,7 @@ public class PreviewShots {
         try (FileOutputStream o = app.openFileOutput(InspectorService.REPORT_FILE, 0)) {
             o.write(SAMPLE.getBytes("UTF-8"));
         }
-        ui.edit().putInt("open_tab", 0).commit();
+        ui.edit().putInt("open_tab", 0).putBoolean("show_intro", false).commit();
         phone(app, false);
         screen(open().getWindow().getDecorView(), "r1-ready-problems");
         phone(app, true);
@@ -185,11 +186,28 @@ public class PreviewShots {
         }
     }
 
+    /** The intro, a few moments in. */
+    @Test
+    public void intro() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        signedIn(app);
+        phone(app, true);
+        app.getSharedPreferences("settings", 0).edit().putBoolean("show_intro", true).putInt("open_tab", 0).commit();
+        Activity a = open();
+        int at = 0;
+        for (int ms : new int[] {400, 1000, 1700, 2900}) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms - at));
+            at = ms;
+            shot(a.getWindow().getDecorView(), W, H, "i-intro-" + ms);
+        }
+    }
+
     @Test
     @Config(qualifiers = "+night")
     public void screensNight() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         SharedPreferences ui = app.getSharedPreferences("settings", 0);
+        ui.edit().putBoolean("show_intro", false).commit();
         signedIn(app);
         phone(app, false);
         String[] names = {"n0-ready", "n1-report", "n2-settings"};
@@ -205,7 +223,7 @@ public class PreviewShots {
         Application app = RuntimeEnvironment.getApplication();
         signedIn(app);
         phone(app, true);
-        app.getSharedPreferences("settings", 0).edit().putInt("open_tab", 0).commit();
+        app.getSharedPreferences("settings", 0).edit().putInt("open_tab", 0).putBoolean("show_intro", false).commit();
         shot(open().getWindow().getDecorView(), 640, 1280, "s1-narrow-ready");
     }
 
