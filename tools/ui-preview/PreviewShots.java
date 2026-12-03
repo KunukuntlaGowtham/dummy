@@ -107,15 +107,16 @@ public class PreviewShots {
 
     /** NetTime as if the internet time was (or wasn't) reached, the phone {@code ahead} ms off. */
     static void netTime(boolean synced, long ahead) throws Exception {
-        java.lang.reflect.Field at = NetTime.class.getDeclaredField("atElapsed");
-        java.lang.reflect.Field tr = NetTime.class.getDeclaredField("trueAt");
-        java.lang.reflect.Field ah = NetTime.class.getDeclaredField("phoneAhead");
-        at.setAccessible(true);
-        tr.setAccessible(true);
-        ah.setAccessible(true);
-        at.setLong(null, synced ? Math.max(1, android.os.SystemClock.elapsedRealtime()) : 0);
-        tr.setLong(null, System.currentTimeMillis());
-        ah.setLong(null, ahead);
+        java.lang.reflect.Field fix = NetTime.class.getDeclaredField("fix");
+        java.lang.reflect.Field source = NetTime.class.getDeclaredField("source");
+        java.lang.reflect.Field failed = NetTime.class.getDeclaredField("failedAt");
+        fix.setAccessible(true);
+        source.setAccessible(true);
+        failed.setAccessible(true);
+        long el = Math.max(1, android.os.SystemClock.elapsedRealtime());
+        fix.set(null, synced ? new long[] {System.currentTimeMillis() - ahead, el} : null);
+        source.set(null, synced ? "time.google.com ±12 ms" : "");
+        failed.setLong(null, synced ? 0 : el); // not synced: no check started for 30 s (no real network)
     }
 
     /** The phone as the ✅ Ready check will find it: all fine, or with the usual problems. */
