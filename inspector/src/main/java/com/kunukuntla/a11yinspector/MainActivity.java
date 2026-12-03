@@ -338,6 +338,7 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.VERTICAL);
         head.setPadding(ui.dp(22), ui.dp(12), ui.dp(22), ui.dp(8));
         head.setClipChildren(false);
+        head.setClipToPadding(false); // the picture's flames and halo reach into the margin
 
         // The picture in its ring of flames on the left (a tap: the darshan again), ఓం నమో వేంకటేశాయ,
         // the build as a pill on the right.
@@ -1511,6 +1512,7 @@ public class MainActivity extends Activity {
         llp.gravity = Gravity.CENTER_HORIZONTAL;
         llp.topMargin = ui.dp(16);
         page.setClipChildren(false);
+        page.setClipToPadding(false);
         badgeView = badge(96);
         page.addView(emblem(badgeView), llp);
         TextView title = ui.display("Gowtham", 36, ui.accent);
