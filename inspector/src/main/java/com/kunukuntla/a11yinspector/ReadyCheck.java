@@ -175,7 +175,7 @@ final class ReadyCheck {
                     host.settingChanged();
                 }));
             } else {
-                out.add(new Item(OK, "🕒", "Internet time ✓", clockText(ahead)
+                out.add(new Item(OK, "🕒", "Internet time reached", clockText(ahead)
                         + (shown && Math.abs(ahead) >= 1000 ? " - go by the 🕒 clock" : ""), null, null));
             }
         }
