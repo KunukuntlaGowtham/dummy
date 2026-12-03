@@ -175,9 +175,19 @@ final class ReadyCheck {
                     host.settingChanged();
                 }));
             } else {
+                String from = NetTime.source();
                 out.add(new Item(OK, "🕒", "Internet time reached", clockText(ahead)
-                        + (shown && Math.abs(ahead) >= 1000 ? " - go by the 🕒 clock" : ""), null, null));
+                        + (shown && Math.abs(ahead) >= 1000 ? " - go by the 🕒 clock" : "")
+                        + (from.isEmpty() ? "" : " · from " + from), null, null));
             }
+        }
+
+        // TTD opens on India's time: a phone set to another zone shows (and the 🕒 clock shows) another hour.
+        int zone = java.util.TimeZone.getDefault().getOffset(NetTime.now());
+        if (zone != IST_MS) {
+            out.add(new Item(WARN, "🌐", "The time zone isn't India's (IST)",
+                    "It's " + zoneText(zone) + " - the 🕒 clock shows that zone's time; TTD opens on India's time",
+                    "Open", () -> open(a, new Intent(Settings.ACTION_DATE_SETTINGS))));
         }
 
         PowerManager pm = a.getSystemService(PowerManager.class);
@@ -343,6 +353,15 @@ final class ReadyCheck {
         long a = Math.abs(aheadMs);
         if (a < 500) return "The phone's clock is right";
         return String.format(Locale.ROOT, "The phone's clock is %.1f s %s", a / 1000.0, aheadMs > 0 ? "ahead" : "behind");
+    }
+
+    /** India's time: GMT+5:30. */
+    static final int IST_MS = (5 * 60 + 30) * 60_000;
+
+    /** A zone's offset as "GMT+05:30" / "GMT-04:00". */
+    static String zoneText(int offsetMs) {
+        int m = Math.abs(offsetMs) / 60_000;
+        return String.format(Locale.ROOT, "GMT%s%02d:%02d", offsetMs < 0 ? "-" : "+", m / 60, m % 60);
     }
 
     /** "30 s", "2 min", "1 h". */

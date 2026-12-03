@@ -423,11 +423,8 @@ public class MainActivity extends Activity {
             readyBox.addView(ui.footnote("Open this about 10 minutes before booking. Nothing changes by itself: "
                     + "each button opens the place to fix it. Looked at again every few seconds."));
         }
-        if (readyTime != null) {
-            String at = new java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.ENGLISH)
-                    .format(new java.util.Date(NetTime.now()));
-            readyTime.setText("Checked " + at + (NetTime.synced() ? " · internet time" : ""));
-        }
+        // No time of day here: the 🕒 clock is the one to go by (a time here, redrawn every 3 s, lags it).
+        if (readyTime != null) readyTime.setText("Checked just now");
     }
 
     /** The big card at the top: ✓ Ready to book, or how many to fix - and Check again. */
