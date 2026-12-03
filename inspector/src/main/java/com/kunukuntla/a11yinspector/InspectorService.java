@@ -50,8 +50,12 @@ public class InspectorService extends AccessibilityService {
     private boolean destroyed;
     private String popupWatchReport = "";
 
+    /** Connected now (the app screen's ✅ Ready check reads it - the same process). */
+    static volatile boolean alive;
+
     @Override
     protected void onServiceConnected() {
+        alive = true;
         windowManager = getSystemService(WindowManager.class);
         Auth.check(this, ok -> { });
         handler.postDelayed(accountCheck, Auth.CHECK_EVERY_MS);
@@ -252,6 +256,7 @@ public class InspectorService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        alive = false;
         destroyed = true;
         closeCard();
         closeAsk();
