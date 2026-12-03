@@ -298,6 +298,7 @@ final class AutoFlow {
         Set<String> before = PageKind.read(service).texts;
         watchPkg = pkg;
         watchUntil = SystemClock.uptimeMillis() + WATCH_MS;
+        forceConfirm = false; // Auto's own Continue: its Confirm only while Auto is on
         if (!button.isVisibleToUser()) button.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
         if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) tap(Page.bounds(button));
         host.say("📍 Page 3: every box ticked - Continue pressed");
@@ -340,6 +341,7 @@ final class AutoFlow {
         watchPkg = pkg;
         watchUntil = SystemClock.uptimeMillis() + WATCH_MS;
         confirmDone = false;
+        forceConfirm = false; // a plain watch: Confirm only with 🤖 Auto on (⚡'s own watch sets it after this)
     }
 
     /** ⚡ pressed page 3's Continue itself: page 4's Confirm is pressed also with 🤖 Auto off. */

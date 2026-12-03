@@ -108,6 +108,7 @@ public class InspectorService extends AccessibilityService {
         if (clearer != null && clearer.isRunning()) clearer.stop("Stopped");
         if (deleter != null && deleter.isRunning()) deleter.stop("Stopped");
         if (flow != null) flow.cancel();
+        fastTripConfirm = false;
         if (retrying) {
             retrying = false;
             testTripEnded();
@@ -420,6 +421,7 @@ public class InspectorService extends AccessibilityService {
 
             @Override
             public void backFailed() {
+                fastTripConfirm = false; // the trip is over: never carried into a later one
                 testTripEnded(); // a test trip that stopped early still turns test mode off
                 tripNumbers = null; // the list for this trip is dropped: no later trip may take it up
                 tripNames = null;
@@ -1018,6 +1020,7 @@ public class InspectorService extends AccessibilityService {
         if (ticker.isRunning()) ticker.stop("Stopped");
         if (deleting()) deleter.stop("Stopped");
         if (flow != null) flow.cancel();
+        fastTripConfirm = false;
         if (retrying) {
             retrying = false;
             testTripEnded();
@@ -1286,10 +1289,9 @@ public class InspectorService extends AccessibilityService {
             rowNames = new ArrayList<>();
         }
         ledgerSave();
-        fastTripConfirm = true;
         Toast.makeText(this, "⚡ Not added: row " + String.join(", ", rows) + " - back, delete, forward",
                 Toast.LENGTH_SHORT).show();
-        deleteNow();
+        deleteNow(true); // Confirm also with Auto off - only for this trip, once it really starts
     }
 
     /** What Auto and Delete hold now, and the trip's steps so far - for ⚡'s long-press copy. (FastTick only.) */
@@ -1797,6 +1799,14 @@ public class InspectorService extends AccessibilityService {
 
     /** 🗑 Delete: the trip now - test mode's numbers, else the rows the last Tick didn't add. */
     private void deleteNow() {
+        deleteNow(false);
+    }
+
+    /**
+     * {@code fast}: ⚡'s trip - page 4's Confirm is pressed also with 🤖 Auto off. Any other trip
+     * (🗑, a long-pressed Tick) leaves Confirm to Auto, as before ⚡ could do it.
+     */
+    private void deleteNow(boolean fast) {
         if (flow == null) return;
         if (adminBlocks("delete")) {
             Toast.makeText(this, License.stopped(this) ? License.adminMessage(this)
@@ -1813,7 +1823,7 @@ public class InspectorService extends AccessibilityService {
         }
         // Which page first: it can read as nothing for a moment (a pop-up cover, a page redrawing) -
         // that is never taken for page 1.
-        whenPageKnown(android.os.SystemClock.uptimeMillis() + 3000, k -> deleteNowOn(k));
+        whenPageKnown(android.os.SystemClock.uptimeMillis() + 3000, k -> deleteNowOn(k, fast));
     }
 
     /** The page in front, waiting up to the time given while it reads as nothing. */
@@ -1834,7 +1844,7 @@ public class InspectorService extends AccessibilityService {
         handler.postDelayed(() -> whenPageKnown(until, then), 120);
     }
 
-    private void deleteNowOn(PageKind.Kind k) {
+    private void deleteNowOn(PageKind.Kind k, boolean fast) {
         boolean test = testMode();
         if (k == PageKind.Kind.OTHER || k == PageKind.Kind.CONFIRM) {
             Toast.makeText(this, "🗑 Couldn't tell which page this is (" + k.title() + ") - not going back. "
@@ -1852,6 +1862,9 @@ public class InspectorService extends AccessibilityService {
         retryUsed = false;
         tripNumbers = numbers;
         tripNames = test ? null : m.names;
+        // Set only here, as a trip really starts: ⚡'s trip yes, any other no - a refused ⚡ trip
+        // never leaves it on for a later 🗑 trip (pressed at page 3's Continue, then cleared).
+        fastTripConfirm = fast && !test;
         flow.holdConfirm(test); // a test trip never presses Confirm
         rlog("🗑 trip: " + k.title() + " - " + (numbers.isEmpty() ? "no delete" : "delete " + numbers
                 + (tripNames == null ? "" : " " + tripNames)));
@@ -1974,6 +1987,7 @@ public class InspectorService extends AccessibilityService {
 
     private void endRetry(String why) {
         retrying = false;
+        fastTripConfirm = false; // the trip is over: never carried into a later one
         tripNumbers = null;
         tripNames = null;
         endGo();
