@@ -12,8 +12,8 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 /**
- * 🔔 The intro's sounds, made here (no sound files): a conch (shankha) blown as the day breaks; the
- * big temple bell as the sanctum doors open - its low hum, its strike note, the minor third and
+ * 🔔 The intro's sounds, made here (no sound files): a conch (shankha) blown as the day breaks, and
+ * birds waking and singing as they fly over; the big temple bell as the sanctum doors open - its low hum, its strike note, the minor third and
  * fifth above and the bright upper partials, each dying away at its own pace, the strike note and
  * the octave slightly doubled so the ring slowly "breathes"; the small aarti bell rung all through
  * the aarti; and a last soft bell. Played softly, and never when the phone is silent, on vibrate,
@@ -57,12 +57,17 @@ final class Bell {
 
     /**
      * The whole intro's sound, one track (times in ms from the intro's start): the conch from
-     * {@code conchAt}, the big bell at {@code bellAt}, the aarti bell from {@code aartiFrom} to
+     * {@code conchAt} and the birds' calls after it, the big bell at {@code bellAt}, the aarti bell from {@code aartiFrom} to
      * {@code aartiTo}, the last soft bell at {@code lastAt}.
      */
     static short[] track(int rate, int conchAt, int bellAt, int aartiFrom, int aartiTo, int lastAt) {
         float[] mix = new float[(int) Math.round(rate * (lastAt + 1500) / 1000.0)];
         conch(mix, rate, conchAt / 1000.0, 1.6, 261.63, 0.55);
+        // Birds, waking as the day breaks: a call now and then as the flock flies over.
+        java.util.Random birds = new java.util.Random(21);
+        for (int after : new int[] {250, 490, 760, 1040, 1320}) {
+            birdCall(mix, rate, (conchAt + after) / 1000.0, 0.09 + birds.nextDouble() * 0.05, birds);
+        }
         strike(mix, rate, bellAt / 1000.0, 3.2, 523.25, PARTIALS, 0.9);
         // The aarti bell, rung by hand: about seven strokes a second, a little uneven, now harder, now softer.
         java.util.Random rnd = new java.util.Random(9);
@@ -71,6 +76,35 @@ final class Bell {
         }
         strike(mix, rate, lastAt / 1000.0, 1.5, 1046.5, HAND, 0.3);
         return pcm(mix, rate);
+    }
+
+    /** A bird's call at {@code at} seconds: two or three quick chirps, whistles sweeping up (or down). */
+    private static void birdCall(float[] mix, int rate, double at, double gain, java.util.Random rnd) {
+        int n = 2 + rnd.nextInt(2);
+        boolean up = rnd.nextBoolean();
+        double low = 2500 + rnd.nextDouble() * 700, high = low + 1100 + rnd.nextDouble() * 600;
+        for (int k = 0; k < n; k++) {
+            double len = 0.04 + rnd.nextDouble() * 0.035;
+            chirp(mix, rate, at, len, up ? low : high, up ? high : low, gain * (k == 0 ? 1 : 0.75 + rnd.nextDouble() * 0.2));
+            at += len + 0.025 + rnd.nextDouble() * 0.045;
+        }
+    }
+
+    /** One chirp: a whistle from {@code f1} to {@code f2} Hz (quick at first, then levelling, fluttering a little), smooth in and out. */
+    private static void chirp(float[] mix, int rate, double at, double seconds, double f1, double f2, double gain) {
+        if (Math.max(f1, f2) + 150 >= rate * 0.45) return; // too high for this rate
+        int from = (int) Math.round(at * rate);
+        int len = Math.min(mix.length - from, (int) Math.round(seconds * rate));
+        if (from < 0 || len <= 0) return;
+        boolean overtone = 2 * (Math.max(f1, f2) + 150) < rate * 0.45;
+        double phase = 0;
+        for (int i = 0; i < len; i++) {
+            double u = i / (double) len;
+            double f = f1 + (f2 - f1) * u * (2 - u) + 130 * Math.sin(2 * Math.PI * 38 * i / rate);
+            phase += 2 * Math.PI * f / rate;
+            double env = Math.sin(Math.PI * u);
+            mix[from + i] += (float) (gain * env * env * (Math.sin(phase) + (overtone ? 0.15 * Math.sin(2 * phase) : 0)));
+        }
     }
 
     /** Adds a bell struck at {@code at} seconds, ringing {@code seconds} at most. */
