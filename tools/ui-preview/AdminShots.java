@@ -76,7 +76,13 @@ public class AdminShots {
         return m;
     }
 
+    /** Lets the screen go through a real frame first (single-line, centred texts are placed then). */
+    static void settle() {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(150));
+    }
+
     static void screen(Activity a, String name) throws Exception {
+        settle();
         View root = a.getWindow().getDecorView();
         shot(root, W, H, name);
         int more = extra(root);
