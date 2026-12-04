@@ -27,6 +27,10 @@ import java.util.List;
  * that never showed ☑ is tried again in up to 2 more passes. A box that showed ☑ once is never
  * clicked again (a second click would untick it, and a row the page refuses unticks itself).
  * Nothing else is done: no pop-up clearing, no Continue, no delete list.
+ *
+ * <p>Two round buttons start it: ⚡ Fast (tap: box by box; long-press: every box at once) and
+ * ⚡⚡ All at once (tap: every box at once - what a long-press on ⚡ does). Either way the same
+ * finish follows (see {@link InspectorService#fastFinish}).
  */
 final class FastTick {
 
@@ -69,10 +73,14 @@ final class FastTick {
         this.listener = listener;
     }
 
-    // ---- its own ⚡ button (nothing in the rest of the app is changed for it) ----------
+    // ---- its own buttons: ⚡ Fast and ⚡⚡ All at once (nothing else in the app is changed for them) --
 
     private static FastTick shown;
-    private static TextView button;
+    private static TextView button, allButton;
+    /** The button that started the run going now (or the last one): its count shows on it. */
+    private static TextView active;
+    /** The buttons' taps and long-presses, and the moment before a run starts: one handler, so a second tap can cancel it. */
+    private static Handler ui;
     private static String lastReport = "";
     /** The app's last reports (Tick, Delete, the trip ...), oldest first, at most 5. */
     private static final List<String> REPORTS = new ArrayList<>();
@@ -84,54 +92,53 @@ final class FastTick {
             while (REPORTS.size() > 5) REPORTS.remove(0);
         }
     }
-    /** "ticked/total" of the last run, shown on the button. */
+    /** "ticked/total" of the last run, shown on the button that ran it. */
     private static String lastCount = "";
 
+    private static Handler ui() {
+        if (ui == null) ui = Safe.main("⚡ Fast");
+        return ui;
+    }
+
+    /** A button's label when nothing runs: "⚡ Fast" / "⚡⚡ All" - or, on the one that ran last, its count. */
+    private static String idle(TextView b) {
+        boolean all = b == allButton;
+        String head = all ? "⚡⚡\n" : "⚡\n";
+        return head + (b == active && !lastCount.isEmpty() ? lastCount : all ? "All" : "Fast");
+    }
+
     /**
-     * Puts the ⚡ Fast button on the screen, left of the other buttons at the bottom right.
-     * Tap: start / stop (box by box). Long press: every box at once, then the same finish. Drag: move it.
+     * Puts the two buttons on the screen, left of the other buttons at the bottom right: ⚡ Fast
+     * (tap: start / stop, box by box; long-press: every box at once) and ⚡⚡ All at once just above
+     * it (tap: start / stop, every box at once). Each finishes the same way. Drag: move it.
      */
-    @SuppressLint("ClickableViewAccessibility")
     static void showButton(AccessibilityService service) {
-        // The service started again (Accessibility turned off and on): the old button goes first.
+        // The service started again (Accessibility turned off and on): the old buttons go first.
         if (shown != null) {
             shown.stop("⚡ Stopped");
             shown.stopWatch();
         }
-        if (button != null) {
+        if (starting != null) {
+            ui().removeCallbacks(starting);
+            starting = null;
+        }
+        for (TextView old : new TextView[] {button, allButton}) {
+            if (old == null) continue;
             try {
-                button.getContext().getSystemService(WindowManager.class).removeView(button);
+                old.getContext().getSystemService(WindowManager.class).removeView(old);
             } catch (RuntimeException ignored) {
             }
-            button = null;
         }
+        button = allButton = active = null;
         WindowManager wm = service.getSystemService(WindowManager.class);
         float d = service.getResources().getDisplayMetrics().density;
         android.util.DisplayMetrics dm = service.getResources().getDisplayMetrics();
-        TextView b = new Glass.RoundText(service);
-        b.setText("⚡\nFast");
-        b.setTextColor(Glass.INK);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        b.setLineSpacing(0, 0.9f);
-        b.setGravity(Gravity.CENTER);
-        b.setContentDescription("Fast tick");
-        b.setBackground(Glass.button(0xEEEF6C00, d));
-        b.setElevation(8 * d);
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams((int) (56 * d), (int) (56 * d),
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.START;
-        lp.x = dm.widthPixels - (int) ((56 + 14 + 70) * d);
-        lp.y = dm.heightPixels - (int) ((56 + 128) * d);
-        Handler h = Safe.main("⚡ Fast");
         shown = new FastTick(service, new Listener() {
             @Override
             public void done(String summary, String log) {
                 lastReport = log;
-                // The count stays on the button until the next run: ⚡ and how many ticked.
-                b.setText(lastCount.isEmpty() ? "⚡\nFast" : "⚡\n" + lastCount);
+                // The count stays on the button that ran it until the next run: ⚡ and how many ticked.
+                if (active != null) active.setText(idle(active));
                 String[] lines = summary.split("\n");
                 Toast.makeText(service, lines[0] + (lines.length > 1 ? " · " + lines[1] : "")
                         + " - full report: app → 📋 Report → ⚡ Full report", Toast.LENGTH_LONG).show();
@@ -139,19 +146,54 @@ final class FastTick {
 
             @Override
             public void progress(int ticked, int total) {
-                // Live, on the button: ticked so far / to tick (■ = tap to stop).
+                // Live, on the button that started it: ticked so far / to tick (■ = tap to stop).
                 lastCount = ticked + "/" + total;
-                b.setText("■\n" + lastCount);
+                if (active != null) active.setText("■\n" + lastCount);
             }
         });
+        int x = dm.widthPixels - (int) ((56 + 14 + 70) * d), y = dm.heightPixels - (int) ((56 + 128) * d);
+        // ⚡ Fast: tap - box by box; long-press - every box at once. Then the same finish.
+        button = add(service, wm, "⚡\nFast", "Fast tick", x, y,
+                b -> tapped(service, b, false), b -> tapped(service, b, true));
+        // ⚡⚡ All at once, one step above it: tap - every box at once, then the same finish.
+        allButton = add(service, wm, "⚡⚡\nAll", "Fast tick, all at once", x, y - (int) (76 * d),
+                b -> tapped(service, b, true), null);
+        applyAdmin(service);
+    }
+
+    /**
+     * One round button floating over the page: {@code onTap} when tapped, {@code onLongPress}
+     * when held (none: holding is a tap); dragged, it moves. Null if it couldn't be put up.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private static TextView add(AccessibilityService service, WindowManager wm, String label, String says, int x, int y,
+                                java.util.function.Consumer<TextView> onTap, java.util.function.Consumer<TextView> onLongPress) {
+        float d = service.getResources().getDisplayMetrics().density;
+        TextView b = new Glass.RoundText(service);
+        b.setText(label);
+        b.setTextColor(Glass.INK);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setLineSpacing(0, 0.9f);
+        b.setGravity(Gravity.CENTER);
+        b.setContentDescription(says);
+        b.setBackground(Glass.button(0xEEEF6C00, d));
+        b.setElevation(8 * d);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams((int) (56 * d), (int) (56 * d),
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = x;
+        lp.y = y;
+        Handler h = ui();
         int slop = ViewConfiguration.get(service).getScaledTouchSlop();
         float[] down = new float[2];
         int[] start = new int[2];
         boolean[] dragged = {false}, longDone = {false};
         Runnable longPress = () -> {
             longDone[0] = true;
-            // Long press: every box at once (no wait between them), then the same finish.
-            tapped(service, b, true);
+            Safe.run("⚡ Fast", () -> onLongPress.accept(b));
         };
         b.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
@@ -163,7 +205,7 @@ final class FastTick {
                     dragged[0] = false;
                     longDone[0] = false;
                     v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start();
-                    h.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+                    if (onLongPress != null) h.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
@@ -183,7 +225,7 @@ final class FastTick {
                 case MotionEvent.ACTION_UP:
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
                     h.removeCallbacks(longPress);
-                    if (!dragged[0] && !longDone[0]) Safe.run("⚡ Fast", () -> tapped(service, b, false));
+                    if (!dragged[0] && !longDone[0]) Safe.run("⚡ Fast", () -> onTap.accept(b));
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
@@ -195,21 +237,23 @@ final class FastTick {
         });
         try {
             wm.addView(b, lp);
-            button = b;
-        } catch (RuntimeException ignored) {
+            return b;
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 
-    /** ⚡ was tapped and starts in a moment (what it stopped lets go of the page first). */
+    /** A button was tapped and the run starts in a moment (what it stopped lets go of the page first). */
     private static Runnable starting;
 
+    /** ⚡ or ⚡⚡ tapped ({@code burst}: every box at once): stop a run going, or start one from {@code b}. */
     private static void tapped(AccessibilityService service, TextView b, boolean burst) {
-        Handler h = Safe.main("⚡ Fast");
+        Handler h = ui();
         if (starting != null) {
             // Tapped again in the moment before it starts (the button already says ■): that's Stop.
             h.removeCallbacks(starting);
             starting = null;
-            b.setText(lastCount.isEmpty() ? "⚡\nFast" : "⚡\n" + lastCount);
+            if (active != null) active.setText(idle(active));
             Toast.makeText(service, "⚡ Not started", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -244,7 +288,11 @@ final class FastTick {
             Toast.makeText(service, "⚡ This is " + k.title() + " - ⚡ ticks on page 3 only", Toast.LENGTH_SHORT).show();
             return;
         }
+        // This run's count goes on the button tapped; the other one shows its own name again.
+        TextView was = active;
+        active = b;
         lastCount = "";
+        if (was != null && was != b) was.setText(idle(was));
         b.setText("■\nStop");
         // Everything else stops first (Tick, Go, Delete, retry; Auto off for now) - then Fast.
         InspectorService s = service instanceof InspectorService ? (InspectorService) service : null;
@@ -253,7 +301,7 @@ final class FastTick {
         if (stopped) {
             boolean autoOff = s.fastOwesAuto() && !autoWasOwed;
             Toast.makeText(service, "⚡ Everything else stopped" + (autoOff ? " - 🤖 Auto off until page 1 or 2" : "")
-                    + " - Fast tick starting", Toast.LENGTH_SHORT).show();
+                    + (burst ? " - all at once starting" : " - Fast tick starting"), Toast.LENGTH_SHORT).show();
             starting = () -> {
                 starting = null;
                 if (!shown.isRunning()) shown.start(burst);
@@ -293,16 +341,25 @@ final class FastTick {
         return all.toString();
     }
 
-    /** The calendar's screenshot is taken (▶ Go, 📅 Book): ⚡ hidden meanwhile, then as it was. */
-    private static int visibleBeforeShot = View.VISIBLE;
+    /** The calendar's screenshot is taken (▶ Go, 📅 Book): ⚡ and ⚡⚡ hidden meanwhile, then as they were. */
+    private static int visibleBeforeShot = View.VISIBLE, allVisibleBeforeShot = View.VISIBLE;
 
     static void hideForShot(boolean hide) {
-        if (button == null) return;
-        if (hide) {
-            visibleBeforeShot = button.getVisibility();
-            button.setVisibility(View.INVISIBLE);
-        } else {
-            button.setVisibility(visibleBeforeShot);
+        if (button != null) {
+            if (hide) {
+                visibleBeforeShot = button.getVisibility();
+                button.setVisibility(View.INVISIBLE);
+            } else {
+                button.setVisibility(visibleBeforeShot);
+            }
+        }
+        if (allButton != null) {
+            if (hide) {
+                allVisibleBeforeShot = allButton.getVisibility();
+                allButton.setVisibility(View.INVISIBLE);
+            } else {
+                allButton.setVisibility(allVisibleBeforeShot);
+            }
         }
     }
 
@@ -310,22 +367,30 @@ final class FastTick {
         return running;
     }
 
+    /** ⚙ Settings → Round buttons: ⚡⚡ All at once shown (on until you hide it). */
+    static final String SHOW_ALL = "show_all_at_once";
+
     /**
-     * ⚡ shown or hidden: hidden (taps go through to the page) when the admin stopped the phone or
-     * turned ⚡ off, or when you hid it (⚙ Settings → ⚡ Fast).
+     * ⚡ and ⚡⚡ shown or hidden: hidden (taps go through to the page) when the admin stopped the
+     * phone or turned ⚡ off (both go), or when you hid one (⚙ Settings → Round buttons).
      */
     static void applyAdmin(AccessibilityService service) {
-        if (button == null) return;
-        boolean off = License.stopped(service) || License.buttonOff(service, "fast")
-                || !service.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("show_fast", true);
-        int want = off ? View.GONE : View.VISIBLE;
-        if (button.getVisibility() == want) return;
-        button.setVisibility(want);
+        android.content.SharedPreferences sp = service.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
+        boolean adminOff = License.stopped(service) || License.buttonOff(service, "fast");
+        showOrHide(button, !adminOff && sp.getBoolean("show_fast", true));
+        showOrHide(allButton, !adminOff && sp.getBoolean(SHOW_ALL, true));
+    }
+
+    private static void showOrHide(TextView b, boolean on) {
+        if (b == null) return;
+        int want = on ? View.VISIBLE : View.GONE;
+        if (b.getVisibility() == want) return;
+        b.setVisibility(want);
         try {
-            WindowManager.LayoutParams lp = (WindowManager.LayoutParams) button.getLayoutParams();
-            if (off) lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            else lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            button.getContext().getSystemService(WindowManager.class).updateViewLayout(button, lp);
+            WindowManager.LayoutParams lp = (WindowManager.LayoutParams) b.getLayoutParams();
+            if (on) lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            b.getContext().getSystemService(WindowManager.class).updateViewLayout(b, lp);
         } catch (RuntimeException ignored) {
         }
     }
@@ -363,7 +428,7 @@ final class FastTick {
         return starting != null || shown != null && shown.running;
     }
 
-    /** Long press: the first pass clicks every box straight after the other, no wait for its ☑. */
+    /** All at once (⚡⚡, or a long press on ⚡): the first pass clicks every box straight after the other, no wait for its ☑. */
     private boolean burst;
     /** The boxes the burst clicked, checked together once it is done. */
     private final List<Integer> burstClicked = new ArrayList<>();
@@ -386,7 +451,7 @@ final class FastTick {
         todo.clear();
         missed.clear();
         pass = 1;
-        log(burst ? "⚡ Fast tick ALL AT ONCE (long press): every empty box clicked straight after the other, then all checked"
+        log(burst ? "⚡ Fast tick ALL AT ONCE (⚡⚡ All, or a long press on ⚡): every empty box clicked straight after the other, then all checked"
                 : "⚡ Fast tick: every empty box, one after another - pop-ups are left for you to clear");
         burstClicked.clear();
         List<AccessibilityNodeInfo> boxes = boxes();

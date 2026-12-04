@@ -1044,7 +1044,9 @@ public class MainActivity extends Activity {
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(6));
-        grid.addView(fastTile(sp));
+        grid.addView(wideTile(sp, "show_fast", "⚡\nFast", "⚡ Fast", "Tap: box by box · long-press: all at once", "Fast"));
+        grid.addView(wideTile(sp, FastTick.SHOW_ALL, "⚡⚡\nAll", "⚡⚡ All at once",
+                "Tap: every box at once - then the same finish as ⚡", "All at once"));
         LinearLayout row = null;
         int n = InspectorService.SHOWN_KEYS.length;
         for (int i = 0; i < n; i++) {
@@ -1093,13 +1095,16 @@ public class MainActivity extends Activity {
         return grid;
     }
 
-    /** ⚡ Fast as a wide tile: its button, what it does, and shown / hidden (tap to change). */
-    private View fastTile(SharedPreferences sp) {
+    /**
+     * A round button as a wide tile (⚡ Fast, ⚡⚡ All at once): the button as it looks ({@code face}),
+     * its name, what it does, and shown / hidden - a tap changes it (setting {@code key}, on until hidden).
+     */
+    private View wideTile(SharedPreferences sp, String key, String face, String title, String what, String says) {
         LinearLayout tile = new LinearLayout(this);
         tile.setGravity(Gravity.CENTER_VERTICAL);
         tile.setPadding(ui.dp(12), ui.dp(12), ui.dp(14), ui.dp(12));
         Glass.RoundText disc = new Glass.RoundText(this);
-        disc.setText("⚡\nFast");
+        disc.setText(face);
         disc.setTextColor(Glass.INK);
         disc.setTypeface(Typeface.DEFAULT_BOLD);
         disc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
@@ -1110,24 +1115,24 @@ public class MainActivity extends Activity {
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         words.setPadding(ui.dp(14), 0, ui.dp(8), 0);
-        words.addView(ui.text("⚡ Fast", 16, ui.text, true));
-        words.addView(ui.text("Tap: box by box · long-press: all at once", 13, ui.text2, false));
+        words.addView(ui.text(title, 16, ui.text, true));
+        words.addView(ui.text(what, 13, ui.text2, false));
         tile.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView state = ui.text("", 12.5f, ui.text2, true);
         tile.addView(state);
         Runnable paint = () -> {
-            boolean on = sp.getBoolean("show_fast", true);
+            boolean on = sp.getBoolean(key, true);
             disc.setAlpha(on ? 1f : 0.35f);
             state.setText(on ? "✓ Shown" : "Hidden");
             state.setTextColor(on ? ui.accent : ui.text2);
             GradientDrawable bg = ui.round(on ? ui.accentSoft : ui.field, 16);
             if (on) bg.setStroke(ui.dp(1.5f), ui.accent);
             tile.setBackground(bg);
-            tile.setContentDescription("Fast" + (on ? ", shown" : ", hidden"));
+            tile.setContentDescription(says + (on ? ", shown" : ", hidden"));
         };
         paint.run();
         tile.setOnClickListener(v -> {
-            sp.edit().putBoolean("show_fast", !sp.getBoolean("show_fast", true)).apply();
+            sp.edit().putBoolean(key, !sp.getBoolean(key, true)).apply();
             paint.run();
             Ui.tick(v);
         });
@@ -1428,11 +1433,13 @@ public class MainActivity extends Activity {
 
         LinearLayout fast = new LinearLayout(this);
         fast.setOrientation(LinearLayout.VERTICAL);
-        fast.addView(note("⚡ ticks every empty box on page 3 straight after the other, without clearing pop-ups between them:"));
-        fast.addView(flowStep(PAGE3, "Page 3 · tap ⚡", "box by box, each read until it shows ☑ (up to 3 rounds for the ones that didn't)"));
+        fast.addView(note("⚡ ticks every empty box on page 3 without clearing pop-ups between them - box by box, or ⚡⚡ all at once:"));
+        fast.addView(flowStep(PAGE3, "Page 3 · tap ⚡ Fast", "box by box, each read until it shows ☑ (up to 3 rounds for the ones that didn't)"));
+        fast.addView(note("or"));
+        fast.addView(flowStep(PAGE3, "Page 3 · tap ⚡⚡ All", "every box clicked at once, then all read; any that didn't show ☑ clicked again one by one"));
         fast.addView(flowArrow());
         fast.addView(flowStep(PAGE3, "Then, by itself", "the pop-ups cleared; every box still ☑ → Continue, then Confirm. A sevak not added → back, deleted, forward, Confirm"));
-        fast.addView(note("✋ Long-press ⚡: every box clicked at once, then the same finish. Its speed: ⚙ Settings → ⚡ Fast tick. Show or hide it: ⚙ Settings → Round buttons → ⚡ Fast. The full report: 📋 Report → ⚡ Full report."));
+        fast.addView(note("✋ Long-press ⚡ does the same as ⚡⚡ All. Speed: ⚙ Settings → ⚡ Fast tick. Show or hide either: ⚙ Settings → Round buttons. Tap ⚡ or ⚡⚡ while it runs: stop. The full report: 📋 Report → ⚡ Full report."));
         h.addView(card("⚡ Fast tick", 0xFFEF6C00, fast));
 
         LinearLayout manual = new LinearLayout(this);
@@ -1487,7 +1494,10 @@ public class MainActivity extends Activity {
                 "AUTOMATIC - ticks, then rows not added → back to page 1, delete them, forward to page 4 by itself"));
         buttons.addView(buttonHelp(0xEF6C00, "⚡", "Fast", "page 3",
                 "ticks every empty box one after another, then clears the pop-ups and presses Continue → Confirm (a sevak not added: back, delete, forward)",
-                "every box clicked at once, then the same finish"));
+                "every box clicked at once, then the same finish (as ⚡⚡ All)"));
+        buttons.addView(buttonHelp(0xEF6C00, "⚡⚡", "All", "page 3",
+                "every empty box clicked at once, then the same finish as ⚡: the pop-ups cleared, Continue → Confirm (a sevak not added: back, delete, forward). Tap again: stop",
+                null));
         buttons.addView(buttonHelp(0xE65100, "✖", "Clear", "any page",
                 "closes the pop-ups on the screen now",
                 "Auto-clear on / off (solid gold = on): every new pop-up closed by itself"));
