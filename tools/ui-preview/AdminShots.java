@@ -22,7 +22,7 @@ import java.time.Instant;
 
 /**
  * Draws Gowtham Admin's screens to PNG files (sign-in, loading, the phones list with sample
- * people, an error), to check the look without a phone. Run by .github/workflows/admin-preview.yml
+ * people, an error), to check the look without a phone. Run by .github/workflows/ui-preview.yml (app: admin)
  * only (it copies this file into the admin app's test sources for that run). The people are made
  * up (example.com).
  */
