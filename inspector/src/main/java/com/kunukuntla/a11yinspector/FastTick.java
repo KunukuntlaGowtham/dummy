@@ -44,7 +44,7 @@ final class FastTick {
 
     private final AccessibilityService service;
     private final Listener listener;
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler handler = Safe.main("⚡ Fast");
     private final StringBuilder log = new StringBuilder();
     private boolean running;
     private int gen;
@@ -125,7 +125,7 @@ final class FastTick {
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = dm.widthPixels - (int) ((56 + 14 + 70) * d);
         lp.y = dm.heightPixels - (int) ((56 + 128) * d);
-        Handler h = new Handler(Looper.getMainLooper());
+        Handler h = Safe.main("⚡ Fast");
         shown = new FastTick(service, new Listener() {
             @Override
             public void done(String summary, String log) {
@@ -183,7 +183,7 @@ final class FastTick {
                 case MotionEvent.ACTION_UP:
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
                     h.removeCallbacks(longPress);
-                    if (!dragged[0] && !longDone[0]) tapped(service, b, false);
+                    if (!dragged[0] && !longDone[0]) Safe.run("⚡ Fast", () -> tapped(service, b, false));
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
@@ -204,7 +204,7 @@ final class FastTick {
     private static Runnable starting;
 
     private static void tapped(AccessibilityService service, TextView b, boolean burst) {
-        Handler h = new Handler(Looper.getMainLooper());
+        Handler h = Safe.main("⚡ Fast");
         if (starting != null) {
             // Tapped again in the moment before it starts (the button already says ■): that's Stop.
             h.removeCallbacks(starting);
@@ -288,6 +288,8 @@ final class FastTick {
         }
         if (!lastReport.isEmpty()) all.append("\n\n----- ⚡ LAST RUN -----\n").append(lastReport);
         if (FINISH.length() > 0) all.append("\n----- ⚡ AFTER THE TICKING -----\n").append(FINISH);
+        String errors = Safe.notes();
+        if (!errors.isEmpty()) all.append("\n----- ⚠ STEPS THAT WENT WRONG (caught, the app kept going) -----\n").append(errors);
         return all.toString();
     }
 

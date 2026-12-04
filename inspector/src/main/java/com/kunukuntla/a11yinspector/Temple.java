@@ -110,8 +110,7 @@ final class Temple extends View {
 
         // The two doors are drawn once into pictures, then only turned.
         int w = Math.max(1, Math.round(dw / 2)), h = Math.max(1, Math.round(dh));
-        if (leftDoor != null) leftDoor.recycle();
-        if (rightDoor != null) rightDoor.recycle();
+        leftDoor = rightDoor = null; // older ones left to the garbage collector (one may still be on its way to the screen)
         try {
             leftDoor = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             door(new Canvas(leftDoor), w, h, false);
@@ -147,10 +146,8 @@ final class Temple extends View {
         setTime(t);
     }
 
-    /** Done with: the doors' pictures freed. */
+    /** Done with: the doors' pictures let go (not recycled: the last frame may still be drawing them). */
     void release() {
-        if (leftDoor != null) leftDoor.recycle();
-        if (rightDoor != null) rightDoor.recycle();
         leftDoor = rightDoor = null;
     }
 

@@ -27,7 +27,7 @@ import java.util.Locale;
 final class LiveClock {
 
     private static TextView view;
-    private static final Handler HANDLER = new Handler(Looper.getMainLooper());
+    private static final Handler HANDLER = Safe.main("🕒 clock");
     private static Runnable tick;
 
     @SuppressLint("ClickableViewAccessibility")

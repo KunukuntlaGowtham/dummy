@@ -93,7 +93,21 @@ final class Intro {
         Bell.Track sound = soundOn ? new Bell.Track(c, (int) CONCH_AT, (int) OPEN, (int) Temple.Darshan.AARTI_FROM,
                 (int) Temple.Darshan.AARTI_TO, (int) (LEAVE_AT + LAND_MS)) : null;
 
-        FrameLayout overlay = new FrameLayout(c);
+        // Leaving the app mid-way (Back, Home, the screen off): the sound quiets and the intro ends.
+        Runnable[] left = new Runnable[1];
+        FrameLayout overlay = new FrameLayout(c) {
+            @Override
+            protected void onWindowVisibilityChanged(int visibility) {
+                super.onWindowVisibilityChanged(visibility);
+                if (visibility != View.VISIBLE && left[0] != null) left[0].run();
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                super.onDetachedFromWindow();
+                if (left[0] != null) left[0].run();
+            }
+        };
         overlay.setTag(TAG);
         overlay.setBackgroundColor(0xFF03030A);
         overlay.setClickable(true); // nothing under it is pressed meanwhile
@@ -211,11 +225,16 @@ final class Intro {
         });
 
         List<Animator> running = new ArrayList<>();
-        List<Runnable> later = new ArrayList<>();
+        // What happens at a moment (the picture shown, the wave, the rings, the shine, the flight
+        // home) is run by the clock itself: in step with what is drawn even when the phone is
+        // slow to show the first frame (a timer from now would come early then).
+        List<Long> whenMs = new ArrayList<>();
+        List<Runnable> what = new ArrayList<>();
         java.util.function.BiConsumer<Long, Runnable> at = (ms, r) -> {
-            later.add(r);
-            overlay.postDelayed(r, ms);
+            whenMs.add(ms);
+            what.add(r);
         };
+        boolean[] firstFrame = {true};
 
         // One clock drives everything drawn by hand: the sky, the hills, the lamps, the embers, the
         // doors, the mandala and its flames, the conch, the discus, the aarti, the petals and
@@ -237,6 +256,17 @@ final class Intro {
                 fades.get(i).alpha = IntroScene.clamp((ms - chantAt[Math.min(i, chantAt.length - 1)]) / 380f);
             }
             chant.invalidate();
+            if (firstFrame[0]) { // the sound starts with the first frame, in step with it
+                firstFrame[0] = false;
+                if (sound != null) sound.startAt(android.os.SystemClock.uptimeMillis() - (long) ms);
+            }
+            for (int i = 0; i < what.size(); i++) {
+                Runnable r = what.get(i);
+                if (r != null && ms >= whenMs.get(i)) {
+                    what.set(i, null);
+                    r.run();
+                }
+            }
         });
         clock.start();
         running.add(clock);
@@ -305,11 +335,11 @@ final class Intro {
         at.accept(4000L, () -> spread(pulse2, 0.9f, 1.75f, 0.6f, 1100));
 
         // The end: the picture flies into the header's round picture as the dawn fades - or a tap skips.
-        boolean[] gone = {false};
+        boolean[] gone = {false}, taken = {false};
         java.util.function.Consumer<Boolean> end = quick -> {
             if (gone[0]) return;
             gone[0] = true;
-            for (Runnable r : later) overlay.removeCallbacks(r);
+            for (int i = 0; i < what.size(); i++) what.set(i, null); // nothing more at its moment
             if (sound != null && quick) sound.fadeOut(); // left to ring out when the picture flies home
             floating.cancel();
             long fadeMs = quick ? 260 : 540;
@@ -326,6 +356,7 @@ final class Intro {
                 temple.setFade(k); // its own clock sets its see-through-ness; this dims that
             });
             Runnable remove = () -> {
+                taken[0] = true; // it takes itself away: the last bell rings on
                 for (Animator an : running) an.cancel();
                 ViewGroup parent = (ViewGroup) overlay.getParent();
                 if (parent != null) parent.removeView(overlay);
@@ -365,6 +396,11 @@ final class Intro {
         };
         at.accept(LEAVE_AT, () -> end.accept(false));
         overlay.setOnClickListener(v -> end.accept(true));
+        left[0] = () -> {
+            if (taken[0]) return;
+            if (sound != null) sound.fadeOut();
+            end.accept(true);
+        };
     }
 
     /** A word's colour whose see-through-ness can change as it comes (the chant, word by word). */

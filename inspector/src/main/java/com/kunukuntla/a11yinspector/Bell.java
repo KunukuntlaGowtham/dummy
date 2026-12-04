@@ -3,6 +3,7 @@ package com.kunukuntla.a11yinspector;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
@@ -187,12 +188,24 @@ final class Bell {
 
         private static final int RATE = 44100;
         private static final float VOLUME = 0.5f;
-        private final long start = SystemClock.uptimeMillis();
+        private static final AudioAttributes ATTRS = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+        /** The intro's first frame (running time): the sound is in step with it. 0 until then. Main thread. */
+        private long start;
+        /** Made, waiting for the intro's first frame. Main thread. */
+        private AudioTrack waiting;
+        private int waitingFrames;
         private final Handler main = new Handler(Looper.getMainLooper());
+        private final AudioManager audio;
+        /** While it sounds, other sound (music) is turned down a little - given back after. */
+        private final AudioFocusRequest focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(ATTRS).build();
         private volatile boolean stopped;
         private AudioTrack playing; // on the main thread only
 
         Track(Context c, int conchAt, int bellAt, int aartiFrom, int aartiTo, int lastAt) {
+            audio = c.getApplicationContext().getSystemService(AudioManager.class);
             if (!mayRing(c)) {
                 stopped = true;
                 return;
@@ -203,9 +216,7 @@ final class Bell {
                     short[] p = track(RATE, conchAt, bellAt, aartiFrom, aartiTo, lastAt);
                     if (stopped) return;
                     t = new AudioTrack.Builder()
-                            .setAudioAttributes(new AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                            .setAudioAttributes(ATTRS)
                             .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                                     .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                             .setTransferMode(AudioTrack.MODE_STATIC)
@@ -213,11 +224,31 @@ final class Bell {
                             .build();
                     t.write(p, 0, p.length);
                     AudioTrack made = t;
-                    main.post(() -> begin(made, p.length));
+                    main.post(() -> {
+                        if (stopped) {
+                            release(made);
+                        } else if (start == 0) { // the intro hasn't shown its first frame yet
+                            waiting = made;
+                            waitingFrames = p.length;
+                        } else {
+                            begin(made, p.length);
+                        }
+                    });
                 } catch (Throwable e) {
                     release(t);
                 }
             }, "intro-sound").start();
+        }
+
+        /** The intro showed its first frame (its time 0 was {@code t0}, running time): the sound goes with it. */
+        void startAt(long t0) {
+            if (start != 0) return;
+            start = t0;
+            if (waiting != null) {
+                AudioTrack w = waiting;
+                waiting = null;
+                begin(w, waitingFrames);
+            }
         }
 
         private void begin(AudioTrack t, int frames) {
@@ -227,6 +258,10 @@ final class Bell {
                 return;
             }
             try {
+                if (audio != null && audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
+                    release(t); // a call or an alarm has the sound now
+                    return;
+                }
                 if (at > 0) t.setPlaybackHeadPosition(at); // late: from where the intro is
                 t.setVolume(VOLUME);
                 t.play();
@@ -234,15 +269,28 @@ final class Bell {
                 main.postDelayed(() -> {
                     if (playing == t) playing = null;
                     release(t);
+                    giveBack();
                 }, (frames - at) * 1000L / RATE + 300);
             } catch (Throwable e) {
                 release(t);
+                giveBack();
+            }
+        }
+
+        private void giveBack() {
+            try {
+                if (audio != null) audio.abandonAudioFocusRequest(focus);
+            } catch (RuntimeException ignored) {
             }
         }
 
         /** Quickly and softly to silence (the intro was tapped away). */
         void fadeOut() {
             stopped = true;
+            if (waiting != null) {
+                release(waiting);
+                waiting = null;
+            }
             AudioTrack t = playing;
             if (t == null) return;
             playing = null;
@@ -255,7 +303,10 @@ final class Bell {
                         else t.setVolume(v);
                     } catch (RuntimeException ignored) {
                     }
-                    if (last) release(t);
+                    if (last) {
+                        release(t);
+                        giveBack();
+                    }
                 }, i * 30L);
             }
         }

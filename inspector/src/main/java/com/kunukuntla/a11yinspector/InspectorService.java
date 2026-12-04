@@ -41,7 +41,7 @@ public class InspectorService extends AccessibilityService {
 
     static final String REPORT_FILE = "last_scan.txt";
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler handler = Safe.main("Gowtham");
     private WindowManager windowManager;
     private TextView button;
     private WindowManager.LayoutParams buttonParams;
@@ -55,6 +55,7 @@ public class InspectorService extends AccessibilityService {
 
     @Override
     protected void onServiceConnected() {
+        Safe.init(this);
         alive = true;
         windowManager = getSystemService(WindowManager.class);
         Auth.check(this, ok -> { });
@@ -213,6 +214,10 @@ public class InspectorService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        Safe.run("page event", () -> pageEvent(event));
+    }
+
+    private void pageEvent(AccessibilityEvent event) {
         CharSequence evPkg = event.getPackageName();
         // Tick's waiting look runs the moment the page changes, not at its next timer.
         if (ticker != null) ticker.onPageEvent(event);
@@ -344,7 +349,7 @@ public class InspectorService extends AccessibilityService {
                 case MotionEvent.ACTION_UP:
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
                     handler.removeCallbacks(onLong);
-                    if (!dragged[0] && !longDone[0] && !locked()) scan(false);
+                    if (!dragged[0] && !longDone[0] && !locked()) Safe.run("🔍 Scan", () -> scan(false));
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
@@ -1419,20 +1424,22 @@ public class InspectorService extends AccessibilityService {
     }
 
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener shownListener =
-            (sp, key) -> {
-                if ("show_fast".equals(key)) {
-                    FastTick.applyAdmin(this); // ⚡ shown / hidden from ⚙ Settings
-                } else if (key != null && key.startsWith("show_")) {
-                    applyShown();
-                    checkPage();
-                } else if ("test_mode".equals(key)) {
-                    applyShown();
-                    checkPage(); // the badge's 🧪 TEST
-                } else if ("auto_flow".equals(key)) {
-                    showAuto();
-                    checkPage(); // the badge's "· auto", and a page already ready goes on
-                }
-            };
+            (sp, key) -> Safe.run("settings", () -> shownChanged(key));
+
+    private void shownChanged(String key) {
+        if ("show_fast".equals(key)) {
+            FastTick.applyAdmin(this); // ⚡ shown / hidden from ⚙ Settings
+        } else if (key != null && key.startsWith("show_")) {
+            applyShown();
+            checkPage();
+        } else if ("test_mode".equals(key)) {
+            applyShown();
+            checkPage(); // the badge's 🧪 TEST
+        } else if ("auto_flow".equals(key)) {
+            showAuto();
+            checkPage(); // the badge's "· auto", and a page already ready goes on
+        }
+    }
 
     /** Shows the chosen buttons (all, until you choose), stacked down the left edge in order. */
     private void applyShown() {
@@ -2397,7 +2404,9 @@ public class InspectorService extends AccessibilityService {
                 case MotionEvent.ACTION_UP:
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
                     handler.removeCallbacks(longPress);
-                    if (!dragged[0] && !longDone[0] && !locked() && !adminStopped()) onTap.onClick(v);
+                    if (!dragged[0] && !longDone[0] && !locked() && !adminStopped()) {
+                        Safe.run(label.replace('\n', ' '), () -> onTap.onClick(v));
+                    }
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();

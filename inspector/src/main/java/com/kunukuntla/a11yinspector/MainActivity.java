@@ -58,6 +58,8 @@ public class MainActivity extends Activity {
     private View badgeView;
     /** The header's gold name, and the ready card's mandala (both shine now and then). */
     private TextView titleView;
+    /** What is alive on the screen (the dawn, the flames): it rests when untouched, a touch wakes it. */
+    private final List<View> living = new ArrayList<>();
     private Ornament.Mandala readyGlow;
     /** The tabs in the bottom bar (the header's ready chip opens the first). */
     private final List<View> tabViews = new ArrayList<>();
@@ -107,6 +109,7 @@ public class MainActivity extends Activity {
         header = header();
         // The header in a dawn over the seven hills, a gold lotus line under it.
         Ornament.Dawn dawn = new Ornament.Dawn(this, ui.density);
+        living.add(dawn);
         dawn.addView(header, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         page.addView(dawn);
@@ -159,7 +162,9 @@ public class MainActivity extends Activity {
 
     /** The picture in its ring of living flames; a tap shows the darshan (the intro) again. */
     private View emblem(View picture) {
+        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // the emblem says it, once
         Ornament.Emblem e = new Ornament.Emblem(this, picture, ui.density);
+        living.add(e);
         e.setContentDescription("Gowtham - tap for the darshan again");
         e.setOnClickListener(v -> Intro.play(this, ui, badgeView));
         return ui.pressScale(e);
@@ -190,6 +195,7 @@ public class MainActivity extends Activity {
     };
 
     private void shine() {
+        if (!Ornament.moving(this)) return; // resting: no shine either
         TextView t = titleView;
         if (t != null && t.getWidth() > 0 && t.isShown()) {
             float w = t.getWidth();
@@ -258,8 +264,21 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) wake();
+        return super.dispatchTouchEvent(ev);
+    }
+
+    /** The dawn and the flames move again (they rest 45 s after the last touch). */
+    private void wake() {
+        Ornament.touched();
+        for (View v : living) v.invalidate();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        wake();
         // Signed out meanwhile (here, or the server ended the session / licence): back to sign-in.
         if ((status != null) != Auth.signedIn(this)) {
             recreate();
@@ -1667,6 +1686,7 @@ public class MainActivity extends Activity {
         insets(scroll, null, 0);
         // Behind it all, dawn over the seven hills.
         Ornament.Dawn dawn = new Ornament.Dawn(this, ui.density);
+        living.add(dawn);
         dawn.addView(scroll, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         return dawn;

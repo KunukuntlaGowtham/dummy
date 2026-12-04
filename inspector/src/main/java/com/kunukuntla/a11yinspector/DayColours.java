@@ -23,7 +23,7 @@ import java.util.function.Consumer;
  */
 final class DayColours {
 
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Handler MAIN = Safe.main("day colours");
     private static Handler worker;
 
     private DayColours() {
@@ -62,7 +62,7 @@ final class DayColours {
         if (worker == null) {
             HandlerThread t = new HandlerThread("day-colours");
             t.start();
-            worker = new Handler(t.getLooper());
+            worker = Safe.on(t.getLooper(), "day colours");
         }
         hide.accept(true);
         MAIN.postDelayed(() -> {

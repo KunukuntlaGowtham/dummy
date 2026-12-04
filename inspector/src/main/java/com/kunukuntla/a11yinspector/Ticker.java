@@ -32,7 +32,7 @@ final class Ticker {
     }
 
     private final AccessibilityService service;
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler handler = Safe.main("☑ Tick");
     private final Listener listener;
     private final StringBuilder log = new StringBuilder();
     private final List<AccessibilityNodeInfo> tried = new ArrayList<>();
