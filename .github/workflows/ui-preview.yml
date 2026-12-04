@@ -56,11 +56,11 @@ jobs:
         run: |
           chmod +x gradlew
           case "${{ inputs.app }}" in
-            intro) which='*PreviewShots.intro' ;;
-            screens) which='*PreviewShots.screens' ;;
-            *) which='*PreviewShots*' ;;
+            intro) which=(--tests '*PreviewShots.intro') ;;
+            screens) which=(--tests '*PreviewShots.screens' --tests '*PreviewShots.buttons') ;;
+            *) which=(--tests '*PreviewShots*') ;;
           esac
-          ./gradlew --no-daemon :inspector:testDebugUnitTest --tests "$which"
+          ./gradlew --no-daemon :inspector:testDebugUnitTest "${which[@]}"
           mkdir -p shots && cd shots && for f in *.png; do mv "$f" "r${{ github.run_number }}-$f"; done; ls -l | tail -5
 
       - name: Attach the pictures to the ui-preview pre-release

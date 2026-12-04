@@ -351,8 +351,9 @@ public class PreviewShots {
             place(cv, rb, x, H - dp(c, 56) - dp(c, bottomMargin) - dp(c, step) * k, dp(c, 56), dp(c, 56));
             k++;
         }
-        // ⚡ Fast: left of the lowest button.
+        // ⚡ Fast: left of the lowest button; ⚡⚡ All at once one step above it.
         place(cv, round(c, "⚡\nFast", 0xEEEF6C00), W - dp(c, 56 + 14 + 70), H - dp(c, 56 + 128), dp(c, 56), dp(c, 56));
+        place(cv, round(c, "⚡⚡\nAll", 0xEEEF6C00), W - dp(c, 56 + 14 + 70), H - dp(c, 56 + 128 + 76), dp(c, 56), dp(c, 56));
         // 📍 the page badge (top middle), ❌ the red box and 🕒 the clock (top right).
         TextView badge = new TextView(c);
         badge.setTextColor(0xFFFFFFFF);
