@@ -734,7 +734,7 @@ public class InspectorService extends AccessibilityService {
         showWatchButton();
         applyShown();
         getSharedPreferences("settings", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(shownListener);
-        FastTick.showButton(this); // ⚡ Fast tick: its own button, all its code in FastTick.java
+        FastTick.showButton(this); // ⚡ Fast and ⚡⚡ All at once: their own buttons, all their code in FastTick.java
         LiveClock.show(this); // 🕒 the live clock in the top-right corner
     }
 
@@ -1427,8 +1427,8 @@ public class InspectorService extends AccessibilityService {
             (sp, key) -> Safe.run("settings", () -> shownChanged(key));
 
     private void shownChanged(String key) {
-        if ("show_fast".equals(key)) {
-            FastTick.applyAdmin(this); // ⚡ shown / hidden from ⚙ Settings
+        if ("show_fast".equals(key) || FastTick.SHOW_ALL.equals(key)) {
+            FastTick.applyAdmin(this); // ⚡ or ⚡⚡ shown / hidden from ⚙ Settings
         } else if (key != null && key.startsWith("show_")) {
             applyShown();
             checkPage();
