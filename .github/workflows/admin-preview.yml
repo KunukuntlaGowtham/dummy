@@ -2,8 +2,12 @@ name: Admin preview (screenshots in the log)
 
 # Draws Gowtham Admin's screens (Robolectric, no phone) and prints them into this run's log as
 # small JPEGs in base64 (between ===BEGIN name=== / ===END name=== lines), to check the look
-# before a build. Nothing is published or stored. Run by hand.
+# before a build. Nothing is published or stored. Runs when the admin app or this preview changes
+# on the preview branch, or by hand.
 on:
+  push:
+    branches: ["ccr-4452863c-nezr1u"]
+    paths: ["admin/**", "tools/ui-preview/AdminShots.java", ".github/workflows/admin-preview.yml"]
   workflow_dispatch:
 
 permissions:
