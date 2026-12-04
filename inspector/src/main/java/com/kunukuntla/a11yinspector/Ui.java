@@ -217,8 +217,14 @@ final class Ui {
      * top, fading down the sides (the gold catching the light).
      */
     LayerDrawable edged(int top, int bottom, float radiusDp) {
+        return edged(top, bottom, radiusDp, 0x99FFC94D);
+    }
+
+    /** The same, its edge in {@code rim} (bright along the top, fading down the sides). */
+    LayerDrawable edged(int top, int bottom, float radiusDp, int rim) {
+        int rgb = rim & 0xFFFFFF;
         GradientDrawable edge = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x99FFC94D, 0x38FFB81C, 0x1AFFB81C});
+                new int[] {rim, 0x38000000 | rgb, 0x1A000000 | rgb});
         edge.setCornerRadius(dp(radiusDp));
         int k = Math.max(1, dp(1));
         GradientDrawable fill = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {top, bottom});
@@ -304,6 +310,41 @@ final class Ui {
         return r;
     }
 
+    /** A round mark at a row's end: ✓ on gold (good), ! on orange (to check), ✗ on red (to fix). */
+    TextView mark(String glyph, Drawable disc, int ink) {
+        TextView t = text(glyph, 12.5f, ink, true);
+        t.setLineSpacing(0, 1f);
+        t.setIncludeFontPadding(false);
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(dp(24));
+        t.setMinimumWidth(dp(24));
+        t.setMinHeight(dp(24));
+        t.setMinimumHeight(dp(24));
+        t.setBackground(disc);
+        t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // the row says how it stands
+        return t;
+    }
+
+    /** A round disc of {@code colour}. */
+    GradientDrawable oval(int colour) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(colour);
+        return g;
+    }
+
+    /** A round disc of gold (light above, deep below). */
+    GradientDrawable goldOval() {
+        GradientDrawable g = gold(12);
+        g.setShape(GradientDrawable.OVAL);
+        return g;
+    }
+
+    /** A light tick under the finger (a switch turned, a choice made, a tab opened). */
+    static void tick(View v) {
+        v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+    }
+
     /** "›" at a row's end (it opens something). */
     TextView chevron() {
         return text("›", 22, 0xFF5A5A62, false);
@@ -340,7 +381,10 @@ final class Ui {
                            String title, String sub) {
         Switch s = toggle(sp.getBoolean(key, byDefault));
         s.setContentDescription(title);
-        s.setOnCheckedChangeListener((v, on) -> sp.edit().putBoolean(key, on).apply());
+        s.setOnCheckedChangeListener((v, on) -> {
+            sp.edit().putBoolean(key, on).apply();
+            tick(v);
+        });
         return row(emoji, iconColour, title, sub, s, v -> s.toggle());
     }
 
@@ -371,6 +415,7 @@ final class Ui {
             p.setSingleLine(true);
             p.setPadding(dp(4), dp(8), dp(4), dp(8));
             p.setOnClickListener(v -> {
+                if (at[0] != k) tick(v);
                 at[0] = k;
                 paint.run();
                 pick.accept(k);
@@ -396,6 +441,7 @@ final class Ui {
             r.setPadding(dp(18), dp(10), dp(16), dp(10));
             r.setBackground(rippleOnly());
             r.setOnClickListener(v -> {
+                if (at[0] != k) tick(v);
                 at[0] = k;
                 for (int j = 0; j < ticks.size(); j++) ticks.get(j).setVisibility(j == at[0] ? View.VISIBLE : View.INVISIBLE);
                 pick.accept(k);

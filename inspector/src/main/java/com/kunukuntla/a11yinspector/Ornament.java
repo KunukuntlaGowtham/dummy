@@ -22,9 +22,10 @@ import java.util.Random;
  * The app screen's ornaments, in the spirit of the intro: dawn over the seven hills behind the
  * header ({@link Dawn}), the picture in a ring of living flames ({@link Emblem}), a gold lotus
  * divider ({@link Divider}), a small lotus before each section's title ({@link Lotus}) and a
- * lotus mandala drawn in fine lines ({@link Mandala}) - on the gold card, and faintly on the page.
- * What moves, moves gently, and only while it is on the screen (it stops by itself when it isn't
- * drawn).
+ * lotus mandala drawn in fine lines ({@link Mandala}) - on the gold card, and faintly on the page;
+ * the bottom bar's line icons ({@link TabIcon}), the ready check's ring ({@link Ring}) and the
+ * gold links between a flow's steps in Help ({@link FlowLink}). What moves, moves gently, and
+ * only while it is on the screen (it stops by itself when it isn't drawn).
  */
 final class Ornament {
 
@@ -454,6 +455,163 @@ final class Ornament {
         @Override
         public int getOpacity() {
             return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * The bottom bar's icons, in fine lines with round ends: a tick in a ring (✅ Ready), a page of
+     * lines (📋 Report), a gear (⚙ Settings), a ? in a ring (❓ Help).
+     */
+    static final class TabIcon extends View {
+
+        static final int READY = 0, REPORT = 1, SETTINGS = 2, HELP = 3;
+
+        private final int kind;
+        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG), dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+
+        TabIcon(Context c, int kind) {
+            super(c);
+            this.kind = kind;
+            pen.setStyle(Paint.Style.STROKE);
+            pen.setStrokeCap(Paint.Cap.ROUND);
+            pen.setStrokeJoin(Paint.Join.ROUND);
+            pen.setStrokeWidth(1.9f);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); // its tab says what it is
+            if (kind == READY) {
+                path.addCircle(12, 12, 9, Path.Direction.CW);
+                path.moveTo(7.8f, 12.3f);
+                path.lineTo(10.8f, 15.2f);
+                path.lineTo(16.3f, 9.2f);
+            } else if (kind == REPORT) {
+                path.addRoundRect(new RectF(5.5f, 3f, 18.5f, 21f), 2.6f, 2.6f, Path.Direction.CW);
+                path.moveTo(8.8f, 8.2f);
+                path.lineTo(15.2f, 8.2f);
+                path.moveTo(8.8f, 12f);
+                path.lineTo(15.2f, 12f);
+                path.moveTo(8.8f, 15.8f);
+                path.lineTo(12.6f, 15.8f);
+            } else if (kind == SETTINGS) {
+                int teeth = 8;
+                for (int k = 0; k < teeth; k++) { // each tooth: its foot, its top, its top, its foot
+                    double a = 2 * Math.PI * k / teeth;
+                    double[] at = {a - 0.30, a - 0.17, a + 0.17, a + 0.30};
+                    float[] radius = {7.0f, 9.6f, 9.6f, 7.0f};
+                    for (int j = 0; j < 4; j++) {
+                        float x = 12 + (float) Math.cos(at[j]) * radius[j], y = 12 + (float) Math.sin(at[j]) * radius[j];
+                        if (k == 0 && j == 0) path.moveTo(x, y);
+                        else path.lineTo(x, y);
+                    }
+                }
+                path.close();
+                path.addCircle(12, 12, 3.1f, Path.Direction.CW);
+            } else {
+                path.addCircle(12, 12, 9, Path.Direction.CW);
+                path.moveTo(9.4f, 9.6f);
+                path.cubicTo(9.4f, 7.9f, 10.6f, 6.9f, 12.1f, 6.9f);
+                path.cubicTo(13.6f, 6.9f, 14.7f, 7.9f, 14.7f, 9.3f);
+                path.cubicTo(14.7f, 11.1f, 12.1f, 11.4f, 12.1f, 13.4f);
+            }
+        }
+
+        void setColour(int colour) {
+            pen.setColor(colour);
+            dot.setColor(colour);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float s = Math.min(getWidth(), getHeight()) / 24f;
+            canvas.save();
+            canvas.translate((getWidth() - 24 * s) / 2, (getHeight() - 24 * s) / 2);
+            canvas.scale(s, s);
+            canvas.drawPath(path, pen);
+            if (kind == HELP) canvas.drawCircle(12.1f, 16.7f, 1.15f, dot);
+            canvas.restore();
+        }
+    }
+
+    /** A ring that fills {@code part} of its round, clockwise from the top - sweeping in when shown. */
+    static final class Ring extends View {
+
+        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG), arc = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF box = new RectF();
+        private float shown;
+
+        Ring(Context c, float strokePx, int trackColour, int arcColour) {
+            super(c);
+            for (Paint p : new Paint[] {track, arc}) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(strokePx);
+                p.setStrokeCap(Paint.Cap.ROUND);
+            }
+            track.setColor(trackColour);
+            arc.setColor(arcColour);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        /** Fills {@code part} (0..1) of the ring; {@code sweep}: drawn round to it over a moment. */
+        void setPart(float part, boolean sweep) {
+            float p = Math.max(0f, Math.min(1f, part));
+            if (!sweep || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                shown = p;
+                invalidate();
+                return;
+            }
+            android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0f, p);
+            a.setStartDelay(120);
+            a.setDuration(850);
+            a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f));
+            a.addUpdateListener(v -> {
+                shown = (float) v.getAnimatedValue();
+                invalidate();
+            });
+            a.start();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float inset = arc.getStrokeWidth() / 2 + 1;
+            box.set(inset, inset, getWidth() - inset, getHeight() - inset);
+            canvas.drawOval(box, track);
+            if (shown > 0.001f) canvas.drawArc(box, -90, 360 * shown, false, arc);
+        }
+    }
+
+    /** Between two steps of a flow: a short gold line down, brightening, ending in a chevron. */
+    static final class FlowLink extends View {
+
+        private final float d;
+        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path chevron = new Path();
+
+        FlowLink(Context c, float density) {
+            super(c);
+            d = density;
+            pen.setStyle(Paint.Style.STROKE);
+            pen.setStrokeCap(Paint.Cap.ROUND);
+            pen.setStrokeJoin(Paint.Join.ROUND);
+            pen.setStrokeWidth(1.7f * density);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            pen.setShader(new LinearGradient(0, 0, 0, h, 0x40FFB81C, 0xF2FFC94D, Shader.TileMode.CLAMP));
+            float x = w / 2f, bottom = h - 3 * d;
+            chevron.reset();
+            chevron.moveTo(x, 3 * d);
+            chevron.lineTo(x, bottom);
+            chevron.moveTo(x - 4.2f * d, bottom - 4.2f * d);
+            chevron.lineTo(x, bottom);
+            chevron.lineTo(x + 4.2f * d, bottom - 4.2f * d);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            canvas.drawPath(chevron, pen);
         }
     }
 }
