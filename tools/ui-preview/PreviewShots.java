@@ -53,6 +53,11 @@ public class PreviewShots {
         try (FileOutputStream o = new FileOutputStream(new File(DIR, name + ".png"))) {
             b.compress(Bitmap.CompressFormat.PNG, 100, o);
         }
+        // A small JPEG copy (big pictures at half size), for printing into the run's log.
+        Bitmap small = b.getWidth() > 600 ? Bitmap.createScaledBitmap(b, b.getWidth() / 2, b.getHeight() / 2, true) : b;
+        try (FileOutputStream o = new FileOutputStream(new File(DIR, name + ".jpg"))) {
+            small.compress(Bitmap.CompressFormat.JPEG, 80, o);
+        }
     }
 
     static void shot(View v, int w, int h, String name) throws Exception {
@@ -210,9 +215,9 @@ public class PreviewShots {
         try {
             Activity a = open();
             View decor = a.getWindow().getDecorView();
-            int[] keys = {600, 1150, 1550, 1950, 2300, 2700, 3200, 3700, 4300, 5000};
+            int[] keys = {700, 1000, 1760, 1830, 2000, 2250, 2700, 3250, 3480, 3700, 4300, 4900, 5100, 5300, 5450, 5700};
             int key = 0, next = 0, k = 0;
-            for (int t = 0; t <= 5600; t += 16) {
+            for (int t = 0; t <= 6300; t += 16) {
                 if (t >= next) {
                     frame(decor, String.format(java.util.Locale.ROOT, "g-%03d", k++), 360);
                     next += 66;

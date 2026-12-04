@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       app:
-        description: "Which app's screens: gowtham (to the ui-preview pre-release) or admin (into this run's log)"
+        description: "Which pictures: gowtham (to the ui-preview pre-release), intro (Gowtham's intro, into this run's log) or admin (into this run's log)"
         default: gowtham
 
 permissions:
@@ -55,11 +55,12 @@ jobs:
         if: ${{ inputs.app != 'admin' }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :inspector:testDebugUnitTest --tests '*PreviewShots*'
-          mkdir -p shots && cd shots && for f in *.png; do mv "$f" "r${{ github.run_number }}-$f"; done; ls -l
+          if [ "${{ inputs.app }}" = "intro" ]; then which='*PreviewShots.intro'; else which='*PreviewShots*'; fi
+          ./gradlew --no-daemon :inspector:testDebugUnitTest --tests "$which"
+          mkdir -p shots && cd shots && for f in *.png; do mv "$f" "r${{ github.run_number }}-$f"; done; ls -l | tail -5
 
       - name: Attach the pictures to the ui-preview pre-release
-        if: ${{ inputs.app != 'admin' }}
+        if: ${{ inputs.app == 'gowtham' }}
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
@@ -71,6 +72,17 @@ jobs:
           make_latest: "false"
           files: shots/*.png
           overwrite_files: true
+
+      - name: The intro's frames, in this log
+        if: ${{ inputs.app == 'intro' }}
+        run: |
+          cd shots
+          for f in *.jpg; do
+            n="${f%.jpg}"
+            echo "===BEGIN $n==="
+            base64 -w 160 "$f"
+            echo "===END $n==="
+          done
 
       # ---- Gowtham Admin: its screens printed into this run's log (nothing stored) ----
 
