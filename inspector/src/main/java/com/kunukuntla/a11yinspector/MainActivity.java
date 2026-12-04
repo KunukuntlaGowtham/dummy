@@ -666,7 +666,7 @@ public class MainActivity extends Activity {
             ink = 0xFFFFF4E6;
             soft = 0xBFFFE3C4;
             lines = 0x33FFD25E;
-            face = ui.edged(0xFFB3241F, 0xFF6E0C0C, 30);
+            face = ui.edged(0xFFB3241F, 0xFF6E0C0C, 30, 0xF2FFD25E);
             under = 0xFF3A0606;
         } else {
             ink = 0xFFFFB347;
