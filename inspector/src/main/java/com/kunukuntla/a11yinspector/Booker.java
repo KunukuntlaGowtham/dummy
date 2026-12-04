@@ -71,7 +71,7 @@ final class Booker {
     private static final Pattern MONTH_ID = Pattern.compile("(\\d{1,2})/(\\d{4})");
 
     private final AccessibilityService service;
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler handler = Safe.main("📅 Book");
     private final Listener listener;
     private final StringBuilder log = new StringBuilder();
     private final StringBuilder done = new StringBuilder();

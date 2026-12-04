@@ -33,6 +33,27 @@ final class Ornament {
 
     /** About thirty frames a second for what is alive. */
     private static final long FRAME = 33;
+    /** What is alive rests (stays as it is) this long after the last touch, and in Battery Saver. */
+    private static final long REST_AFTER = 45_000;
+    private static long touchedAt = SystemClock.uptimeMillis(), saverAt;
+    private static boolean saver;
+
+    /** The screen was touched (or opened again): what is alive moves again (its views are drawn anew by the caller). */
+    static void touched() {
+        touchedAt = SystemClock.uptimeMillis();
+    }
+
+    /** Whether what is alive moves now: not 45 s after the last touch, not in Battery Saver (looked at every 5 s). */
+    static boolean moving(Context c) {
+        long now = SystemClock.uptimeMillis();
+        if (now - touchedAt > REST_AFTER) return false;
+        if (saverAt == 0 || now - saverAt > 5000) {
+            saverAt = now;
+            android.os.PowerManager pm = c.getSystemService(android.os.PowerManager.class);
+            saver = pm != null && pm.isPowerSaveMode();
+        }
+        return !saver;
+    }
 
     /**
      * Dawn over the seven hills of Tirumala, behind what it holds (the header): the night sky
@@ -201,7 +222,7 @@ final class Ornament {
                 canvas.drawCircle(x, y, e[3], paint);
             }
             canvas.drawRect(0, h * 0.78f, w, h, fade);
-            postInvalidateDelayed(FRAME);
+            if (moving(getContext())) postInvalidateDelayed(FRAME);
         }
     }
 
@@ -246,7 +267,7 @@ final class Ornament {
                 canvas.restore();
             }
             canvas.restore();
-            postInvalidateDelayed(FRAME);
+            if (moving(getContext())) postInvalidateDelayed(FRAME);
         }
     }
 

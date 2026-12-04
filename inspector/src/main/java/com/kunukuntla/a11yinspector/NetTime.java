@@ -190,6 +190,7 @@ final class NetTime {
                 long r = SystemClock.elapsedRealtime();
                 if (date <= 0) {
                     if (asks.isEmpty()) break; // not reachable: the next address
+                    pause(137); // not again at once
                     continue;
                 }
                 asks.add(new long[] {s, r, date});

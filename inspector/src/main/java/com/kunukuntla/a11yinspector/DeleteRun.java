@@ -45,7 +45,7 @@ final class DeleteRun {
     }
 
     private final AccessibilityService service;
-    private final Handler handler = new Handler(android.os.Looper.getMainLooper());
+    private final Handler handler = Safe.main("🗑 Delete");
     private final Listener listener;
     private final PurpleFinder finder;
     private final StringBuilder log = new StringBuilder();

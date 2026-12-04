@@ -93,7 +93,7 @@ final class PopupDiagnostics {
             done.accept("\nVISUAL EVIDENCE: screenshot capture requires Android 11+.\n");
             return;
         }
-        Handler main = new Handler(Looper.getMainLooper());
+        Handler main = Safe.main("pop-ups");
         boolean[] completed = {false}; // accessed only on main
         Consumer<String> finish = text -> {
             if (completed[0]) return;

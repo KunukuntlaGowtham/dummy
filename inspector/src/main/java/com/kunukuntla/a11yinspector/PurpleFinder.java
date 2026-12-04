@@ -25,7 +25,7 @@ import java.util.function.Consumer;
 final class PurpleFinder {
 
     private static final java.util.concurrent.Executor WORKER = java.util.concurrent.Executors.newSingleThreadExecutor();
-    private final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final android.os.Handler MAIN = Safe.main("purple finder");
 
     /** Android allows about 3 screenshots a second. */
     private static final long MIN_GAP = 340;

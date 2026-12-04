@@ -37,11 +37,11 @@ final class SlotLook {
             done.accept(null);
             return;
         }
-        if (main == null) main = new Handler(Looper.getMainLooper());
+        if (main == null) main = Safe.main("slot");
         if (worker == null) {
             HandlerThread t = new HandlerThread("slot-look");
             t.start();
-            worker = new Handler(t.getLooper());
+            worker = Safe.on(t.getLooper(), "slot");
         }
         shoot(service, hide, done, 0);
     }
