@@ -31,7 +31,7 @@ final class WholePage {
     private static final int MAX_SCREENS = 25;
 
     private final AccessibilityService service;
-    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Handler main = Safe.main("whole page");
 
     WholePage(AccessibilityService service) {
         this.service = service;

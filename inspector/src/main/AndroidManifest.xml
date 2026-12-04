@@ -4,11 +4,23 @@
     <!-- To show the scanned app's own details (version, screens, permissions) on Android 11+. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
+    <!-- Supabase sign-in and the licence check. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- ⬆ In-app updates: the new build is handed to Android's installer (you confirm). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- ✅ Ready check: whether the internet works, and Android's own "always run in the
+         background?" question (you answer it). Both granted at install, nothing to allow. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Gowtham">
 
         <activity
             android:name=".MainActivity"

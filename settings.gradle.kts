@@ -16,3 +16,7 @@ rootProject.name = "DropdownPicker"
 include(":app")
 include(":inspector")
 include(":checker")
+include(":admin")
+include(":filler")
+include(":engineapi")
+include(":engine")
