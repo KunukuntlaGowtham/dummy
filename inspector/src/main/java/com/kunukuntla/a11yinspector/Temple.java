@@ -18,8 +18,9 @@ import android.view.View;
  * of brass studs, a crest of flames with the Tirunamam in it, a toran of marigolds and mango leaves
  * - and its two gold doors, the conch (shankha) on the left one and the discus (chakra) on the
  * right, with lotus panels, studs and ring handles. They take shape out of the sun's light, a line
- * of light glows between them, and they swing open inward (drawn in perspective) - then the
- * doorway passes by, as if walking in. {@link Darshan} draws what is seen then: the conch and the
+ * of light glows between them; as the bell strikes they shudder and swing open inward (drawn in
+ * perspective) - a shaft of light bursting through the gap, golden dust flying out, a flare of
+ * light across the screen - then the doorway passes by, as if walking in. {@link Darshan} draws what is seen then: the conch and the
  * turning discus in their flames beside the picture, and the aarti going round it. The clock is
  * set by the intro ({@link #setTime}).
  */
@@ -50,6 +51,15 @@ final class Temple extends View {
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG), stud = stud(), studShadow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint flameFill = flamePaint(), leafFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint[] marigold = new Paint[MARIGOLDS.length];
+    /** The light through the gap (across it: -1..1), the flare's streak and its ghosts (for a circle of 1), the dust. */
+    private final Paint shaft = new Paint(Paint.ANTI_ALIAS_FLAG), flare = new Paint(Paint.ANTI_ALIAS_FLAG),
+            ghost = new Paint(Paint.ANTI_ALIAS_FLAG), dust = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** Golden dust from the gap: {where along it (0..1), across (dp a second), up (dp a second), size (dp), life (ms)}. */
+    private final float[][] motes;
+    /** The flare's ghosts: {how far along their line, size (dp)}. */
+    private static final float[][] GHOSTS = {{0.42f, 10}, {0.72f, 24}, {1.12f, 15}};
+    /** The bell's blow (ms): the doors shudder with it; the dust and the flare start with it. */
+    private static final float STRIKE = OPEN_FROM - 10;
 
     Temple(Context c, float density) {
         super(c);
@@ -66,6 +76,20 @@ final class Temple extends View {
         }
         glow.setShader(new RadialGradient(0, 0, 1, new int[] {0xCCFFE9A8, 0x40FFB300, 0x00FF9800},
                 new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        shaft.setShader(new LinearGradient(-1, 0, 1, 0, new int[] {0x00FFE9A8, 0xB3FFF3D6, 0xE6FFFFFF, 0xB3FFF3D6, 0x00FFE9A8},
+                new float[] {0f, 0.3f, 0.5f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+        flare.setShader(new RadialGradient(0, 0, 1, new int[] {0xFFFFFFFF, 0xB3FFE6A8, 0x33FFB300, 0x00FFB300},
+                new float[] {0f, 0.18f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        ghost.setShader(new RadialGradient(0, 0, 1, new int[] {0x14FFF1C8, 0x38FFE0A0, 0x1A9AD8FF, 0x00FFFFFF},
+                new float[] {0f, 0.7f, 0.9f, 1f}, Shader.TileMode.CLAMP));
+        dust.setColor(0xFFFFE08A);
+        java.util.Random rnd = new java.util.Random(31); // the same dust every time
+        motes = new float[46][];
+        for (int i = 0; i < motes.length; i++) {
+            float dir = rnd.nextBoolean() ? 1 : -1;
+            motes[i] = new float[] {0.05f + rnd.nextFloat() * 0.9f, dir * (50 + rnd.nextFloat() * 170), 20 + rnd.nextFloat() * 60,
+                    0.9f + rnd.nextFloat() * 1.8f, 700 + rnd.nextFloat() * 700};
+        }
     }
 
     /** Where the picture is (its middle) and its size: the doorway is built round it. */
@@ -166,6 +190,11 @@ final class Temple extends View {
             canvas.restore();
         }
 
+        // As the bell strikes, the doorway shudders a moment.
+        int shook = canvas.save();
+        float hit = (t - STRIKE) / 190f;
+        if (hit > 0 && hit < 1) canvas.translate(2.2f * d * (float) Math.sin(hit * 46) * (1 - hit) * (1 - hit), 0);
+
         // The doorway: posts and lintel, gold edges, studs.
         canvas.drawPath(frame, frameFill);
         line.setColor(0xFFFFC94D);
@@ -218,6 +247,68 @@ final class Temple extends View {
         // The toran: marigolds hung across the lintel, mango leaves under them; it drops into place.
         float drop = IntroScene.overshoot(IntroScene.clamp((t - TORAN_FROM) / 450f));
         if (drop > 0) toran(canvas, (1 - drop) * -f * 3);
+        canvas.restoreToCount(shook);
+
+        // A shaft of light bursting through the gap as they part, then softening.
+        float beam = IntroScene.smooth((t - OPEN_FROM) / 130f) * (1 - IntroScene.smooth((t - 2020) / 380f));
+        if (beam > 0) {
+            float half = dw / 2, dist = dh * 2.4f;
+            float gap = half * (1 - (float) Math.cos(open)) * dist / (dist + half * (float) Math.sin(open)); // the middle to a door's edge
+            canvas.save();
+            canvas.translate(cx, 0);
+            canvas.scale(gap + dw * 0.07f, 1);
+            shaft.setAlpha(Math.round(255 * beam));
+            canvas.drawRect(-1, top - dh * 0.04f, 1, bottom + dh * 0.04f, shaft);
+            canvas.restore();
+            canvas.save();
+            canvas.translate(cx, cy);
+            canvas.scale(dw * 0.55f, dh * 0.42f);
+            glow.setAlpha(Math.round(200 * beam));
+            canvas.drawCircle(0, 0, 1, glow);
+            canvas.restore();
+        }
+
+        // Golden dust flying out of the gap.
+        float age = t - STRIKE - 20;
+        if (age > 0) {
+            float sec = age / 1000f;
+            for (float[] mo : motes) {
+                if (age >= mo[4]) continue;
+                float u = age / mo[4];
+                float x = cx + mo[1] * d * sec, y = top + mo[0] * dh - mo[2] * d * sec + 40 * d * sec * sec;
+                float a = (1 - u) * (1 - u) * Math.min(1f, age / 60f);
+                dust.setAlpha(Math.round(70 * a));
+                canvas.drawCircle(x, y, mo[3] * d * 2.6f, dust);
+                dust.setAlpha(Math.round(235 * a));
+                canvas.drawCircle(x, y, mo[3] * d, dust);
+            }
+        }
+
+        // A flare across the screen, as a camera catches a sudden light: a long streak, a star, ghosts.
+        float fl = IntroScene.smooth((t - STRIKE) / 140f) * (1 - IntroScene.smooth((t - 1900) / 520f));
+        if (fl > 0) {
+            int sw = getWidth(), sh = getHeight();
+            flare.setAlpha(Math.round(235 * fl));
+            canvas.save();
+            canvas.translate(cx, cy);
+            canvas.scale(sw * 0.8f, 5 * d);
+            canvas.drawCircle(0, 0, 1, flare);
+            canvas.restore();
+            canvas.save();
+            canvas.translate(cx, cy);
+            canvas.scale(dw * 0.22f, dw * 0.22f);
+            canvas.drawCircle(0, 0, 1, flare);
+            canvas.restore();
+            float gx = sw * 0.84f - cx, gy = sh * 0.8f - cy;
+            ghost.setAlpha(Math.round(255 * fl));
+            for (float[] g : GHOSTS) {
+                canvas.save();
+                canvas.translate(cx + gx * g[0], cy + gy * g[0]);
+                canvas.scale(g[1] * d, g[1] * d);
+                canvas.drawCircle(0, 0, 1, ghost);
+                canvas.restore();
+            }
+        }
     }
 
     /** One door, from its hinge at {@code hingeX} to its edge at {@code edgeX} when shut, opened {@code open}. */
@@ -624,12 +715,17 @@ final class Temple extends View {
     /**
      * What is seen when the doors have opened, in front of the picture: the conch (white, its gold
      * crown and band, in a ring of flames) at its upper left and the discus (gold, turning, in its
-     * flames) at its upper right; and the aarti - a camphor flame on a brass plate - going round the
-     * picture twice, clockwise, leaving a trail of light.
+     * flames) at its upper right; a garland of marigolds and jasmine with a gold medallion, lowered
+     * until it hangs from them round the picture; and the aarti - a camphor flame on a brass plate -
+     * going round the picture twice, clockwise, leaving a trail of light.
      */
     static final class Darshan extends View {
 
-        static final float SHANKHA_AT = 2600, CHAKRA_AT = 2750, AARTI_FROM = 2900, AARTI_TO = 4400;
+        static final float SHANKHA_AT = 2600, CHAKRA_AT = 2750, GARLAND_AT = 3050, AARTI_FROM = 2900, AARTI_TO = 4400;
+        /** How long the garland takes to come down; how many points its curve is followed by. */
+        private static final float LOWER_MS = 420;
+        private static final int STEPS = 64;
+        private static final int[] MARIGOLD = {0xFFFF8F00, 0xFFFFC107, 0xFFFF6F00};
 
         private final float d;
         private float t, cx = -1, cy, stage;
@@ -644,6 +740,11 @@ final class Temple extends View {
                 trailSoft = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix turn = new Matrix();
         private final RectF oval = new RectF();
+        private final Paint[] flower = new Paint[MARIGOLD.length];
+        private final Paint jasmine = new Paint(Paint.ANTI_ALIAS_FLAG), shadow = new Paint(Paint.ANTI_ALIAS_FLAG),
+                medal = new Paint(Paint.ANTI_ALIAS_FLAG), ruby = new Paint(Paint.ANTI_ALIAS_FLAG);
+        /** The garland's curve (pixels), how far along it each point is, and a point found on it. */
+        private final float[] gx = new float[STEPS + 1], gy = new float[STEPS + 1], along = new float[STEPS + 1], at = new float[2];
 
         Darshan(Context c, float density) {
             super(c);
@@ -673,6 +774,18 @@ final class Temple extends View {
             trail.setStrokeCap(Paint.Cap.ROUND);
             trailSoft.setStyle(Paint.Style.STROKE);
             trailSoft.setStrokeCap(Paint.Cap.ROUND);
+            for (int i = 0; i < MARIGOLD.length; i++) {
+                flower[i] = new Paint(Paint.ANTI_ALIAS_FLAG);
+                flower[i].setShader(new RadialGradient(-0.3f, -0.35f, 1.4f, new int[] {0xFFFFF3B0, MARIGOLD[i], 0xFFB04000},
+                        new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            }
+            jasmine.setShader(new RadialGradient(-0.25f, -0.3f, 1.25f, new int[] {0xFFFFFFFF, 0xFFFFF8E8, 0xFFD6C9A8},
+                    new float[] {0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+            shadow.setColor(0xFF000000);
+            medal.setShader(new RadialGradient(-0.3f, -0.35f, 1.5f, new int[] {0xFFFFF3C0, 0xFFFFC233, 0xFFB57A0E},
+                    new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            ruby.setShader(new RadialGradient(-0.25f, -0.3f, 1.1f, new int[] {0xFFFF9E9E, 0xFFD32F2F, 0xFF6A0A0A},
+                    new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
         }
 
         void centre(float x, float y, float stageSize) {
@@ -696,6 +809,7 @@ final class Temple extends View {
         protected void onDraw(Canvas canvas) {
             if (cx < 0 || t < SHANKHA_AT) return;
             float side = Math.min(stage * 0.44f, getWidth() / 2f - stage * 0.085f * 1.45f - 2 * d);
+            garland(canvas, side); // its ends behind the conch and the discus
             emerge(canvas, cx - side, cy - stage * 0.40f, (t - SHANKHA_AT) / 520f, false);
             emerge(canvas, cx + side, cy - stage * 0.40f, (t - CHAKRA_AT) / 520f, true);
             aarti(canvas);
@@ -800,6 +914,132 @@ final class Temple extends View {
             canvas.drawCircle(0, 0, 1, line);
             line.setStrokeWidth(0.025f);
             canvas.drawCircle(0, 0, 0.8f, line);
+            canvas.restore();
+        }
+
+        /**
+         * The garland, offered: a mala of marigolds and jasmine with a gold medallion, lowered from
+         * above until its ends catch behind the conch and the discus; it bounces, swings and settles
+         * round the picture - steep beside it, broad beneath it - and sways a little, as flowers do.
+         */
+        private void garland(Canvas canvas, float side) {
+            float since = t - GARLAND_AT;
+            if (since <= 0) return;
+            float s = stage;
+            float lower = -0.7f * s * (1 - IntroScene.easeOut(since / LOWER_MS));
+            float caught = Math.max(0f, since - LOWER_MS) / 1000f; // seconds since its ends caught
+            float bounce = 0.04f * (float) Math.sin(caught * 2 * Math.PI / 0.55) * (float) Math.exp(-caught / 0.35);
+            double swingPhase = caught * 2 * Math.PI / 1.1, settle = Math.exp(-caught / 0.9);
+            float swing = 0.045f * s * (float) (Math.sin(swingPhase) * settle) + 0.006f * s * (float) Math.sin(t * 0.0023f);
+            float top = cy - 0.36f * s + lower, sag = 0.81f * s * (1 + bounce);
+            float total = 0;
+            for (int i = 0; i <= STEPS; i++) {
+                float x = -1 + 2f * i / STEPS, deep = 1 - (float) Math.pow(Math.abs(x), 4.5);
+                gx[i] = cx + x * side + swing * deep;
+                gy[i] = top + sag * deep;
+                if (i > 0) total += (float) Math.hypot(gx[i] - gx[i - 1], gy[i] - gy[i - 1]);
+                along[i] = total;
+            }
+            int al = Math.round(255 * IntroScene.clamp(since / 160f));
+            float rr = 0.024f * s, step = rr * 1.55f;
+
+            // The medallion, hanging from its middle (it lags a little as the garland swings).
+            point(total / 2);
+            float mr = 0.034f * s;
+            canvas.save();
+            canvas.translate(at[0], at[1]);
+            canvas.rotate(-7 * (float) (Math.sin(swingPhase - 0.6) * settle) * Math.min(1f, caught / 0.15f));
+            canvas.translate(0, rr * 0.7f + mr);
+            canvas.scale(mr, mr);
+            shadow.setAlpha(Math.round(al * 0.35f));
+            canvas.drawCircle(0.1f, 0.18f, 1.03f, shadow);
+            medal.setAlpha(al);
+            canvas.drawCircle(0, 0, 1, medal);
+            line.setColor(0xFF8A5A0C);
+            line.setAlpha(al);
+            line.setStrokeWidth(0.07f);
+            canvas.drawCircle(0, 0, 1, line);
+            canvas.drawLine(0, 1.0f, 0, 1.14f, line);
+            paint.setShader(null);
+            paint.setColor(0xFFFFFBF0);
+            paint.setAlpha(al);
+            for (int b = 0; b < 12; b++) { // pearls round it
+                double an = b * Math.PI / 6;
+                canvas.drawCircle((float) Math.cos(an) * 0.78f, (float) Math.sin(an) * 0.78f, 0.11f, paint);
+            }
+            canvas.drawCircle(0, 1.38f, 0.26f, paint); // a pearl drop below
+            canvas.save();
+            canvas.scale(0.42f, 0.42f);
+            ruby.setAlpha(al);
+            canvas.drawCircle(0, 0, 1, ruby);
+            canvas.restore();
+            paint.setColor(0xFFFFFFFF);
+            paint.setAlpha(Math.round(al * 0.8f));
+            canvas.drawCircle(-0.12f, -0.14f, 0.08f, paint); // the ruby's glint
+            canvas.restore();
+
+            // The flowers, from its ends to its middle (the middle ones in front), both sides alike.
+            int n = (int) (total / 2 / step);
+            for (int k = n; k >= 0; k--) {
+                for (int sign = -1; sign <= 1; sign += 2) {
+                    if (k == 0 && sign > 0) continue;
+                    point(total / 2 + sign * k * step);
+                    flower(canvas, at[0], at[1], rr, k, al);
+                }
+            }
+        }
+
+        /** The point {@code a} pixels along the garland, into {@link #at}. */
+        private void point(float a) {
+            int lo = 0, hi = STEPS;
+            while (hi - lo > 1) {
+                int mid = (lo + hi) >>> 1;
+                if (along[mid] < a) lo = mid;
+                else hi = mid;
+            }
+            float span = along[hi] - along[lo], u = span > 0 ? IntroScene.clamp((a - along[lo]) / span) : 0;
+            at[0] = gx[lo] + (gx[hi] - gx[lo]) * u;
+            at[1] = gy[lo] + (gy[hi] - gy[lo]) * u;
+        }
+
+        /** The garland's {@code k}-th flower from its middle: a marigold - or, every fourth, a cluster of jasmine buds. */
+        private void flower(Canvas canvas, float x, float y, float rr, int k, int al) {
+            canvas.save();
+            canvas.translate(x, y);
+            canvas.scale(rr, rr);
+            shadow.setAlpha(Math.round(al * 0.3f));
+            if (k % 4 == 2) {
+                for (int b = 0; b < 3; b++) {
+                    double an = Math.PI / 2 + b * 2 * Math.PI / 3 + k;
+                    float bx = (float) Math.cos(an) * 0.42f, by = (float) Math.sin(an) * 0.42f;
+                    canvas.drawCircle(bx + 0.08f, by + 0.15f, 0.52f, shadow);
+                    canvas.save();
+                    canvas.translate(bx, by);
+                    canvas.scale(0.52f, 0.52f);
+                    jasmine.setAlpha(al);
+                    canvas.drawCircle(0, 0, 1, jasmine);
+                    canvas.restore();
+                }
+                paint.setShader(null);
+                paint.setColor(0xFF7CB342);
+                paint.setAlpha(al);
+                canvas.drawCircle(0, 0, 0.14f, paint);
+            } else {
+                canvas.drawCircle(0.12f, 0.22f, 1.02f, shadow);
+                Paint p = flower[k % MARIGOLD.length];
+                p.setAlpha(al);
+                canvas.drawCircle(0, 0, 1, p);
+                paint.setShader(null);
+                for (int a = 0; a < 7; a++) { // its ruffled petals
+                    double an = a * 2 * Math.PI / 7 + k * 0.7;
+                    paint.setColor(a % 2 == 0 ? 0xFFFFF0C0 : 0xFFA83A00);
+                    paint.setAlpha(Math.round(al * (a % 2 == 0 ? 0.3f : 0.22f)));
+                    canvas.drawCircle((float) Math.cos(an) * 0.58f, (float) Math.sin(an) * 0.58f, 0.3f, paint);
+                }
+                paint.setColor(0xFFA83A00);
+                paint.setAlpha(Math.round(al * 0.35f));
+                canvas.drawCircle(0, 0, 0.26f, paint);
+            }
             canvas.restore();
         }
 

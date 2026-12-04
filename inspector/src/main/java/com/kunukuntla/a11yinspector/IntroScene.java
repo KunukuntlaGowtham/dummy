@@ -14,11 +14,13 @@ import android.view.View;
 import java.util.Random;
 
 /**
- * The intro's world, drawn: night over the seven hills of Tirumala - stars twinkling - turning to
- * dawn; the golden vimana on the middle hill catching the first light; the sun rising from behind
- * it into the middle of the screen; golden embers drifting up from the hills; and seven oil lamps
- * along the bottom lighting one after another, from the middle out, their flames flickering. Its
- * clock is set by the intro ({@link #setTime}).
+ * The intro's world, drawn: night over the seven hills of Tirumala - stars twinkling, soft clouds
+ * drifting - turning to dawn, the clouds lit pink and gold from below; a flock of birds flying
+ * across the waking sky; the hills coming nearer (the near ones more: a slow push in, with
+ * depth); the golden vimana on the middle hill catching the first light; the sun rising from
+ * behind it into the middle of the screen, ॐ glowing in it; golden embers drifting up from the
+ * hills; and seven oil lamps along the bottom lighting one after another, from the middle out,
+ * their flames flickering. Its clock is set by the intro ({@link #setTime}).
  */
 final class IntroScene extends View {
 
@@ -27,6 +29,8 @@ final class IntroScene extends View {
     static final float SUN_FROM = 200, SUN_TO = 950, SUN_OUT_FROM = 880, SUN_OUT_TO = 1180;
     static final float LAMPS_FROM = 1250, LAMP_STEP = 95;
     static final float EMBERS_FROM = 500;
+    /** The birds cross the sky; ॐ glows in the sun; the hills come nearer until... (ms). */
+    static final float BIRDS_FROM = 250, BIRDS_TO = 2350, OM_FROM = 430, OM_TO = 1200, PUSH_TO = 2400;
 
     private static final int HILLS = 7;
     /** The lamps' lighting order: from the middle out. */
@@ -39,6 +43,12 @@ final class IntroScene extends View {
     private final Paint sun = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint flameFill = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[][] stars, embers;
+    /** Clouds {x (part of the width), y (part of the height), width (dp), drift (dp a second)}; birds {behind (dp), aside (dp), size (dp), wing phase, wing speed}. */
+    private final float[][] clouds, birds;
+    private final Path[] cloudShapes;
+    private final Path bird = new Path();
+    private final Paint cloudNight = new Paint(Paint.ANTI_ALIAS_FLAG), cloudDawn = new Paint(Paint.ANTI_ALIAS_FLAG),
+            wing = new Paint(Paint.ANTI_ALIAS_FLAG), om = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path[] hills = new Path[HILLS];
     private final int[] hillNight = new int[HILLS], hillDawn = new int[HILLS];
     private final Path temple = new Path(), bowl = new Path(), flame = new Path();
@@ -63,6 +73,38 @@ final class IntroScene extends View {
             hillNight[i] = mix(0xFF2A2350, 0xFF07060C, k);
             hillDawn[i] = mix(0xFF7E4366, 0xFF140B12, k);
         }
+        // Soft clouds: puffs on a flat base (1 wide), each cloud a little different.
+        clouds = new float[][] {{0.18f, 0.21f, 170, 9}, {0.78f, 0.31f, 210, -7}, {0.35f, 0.45f, 240, 12},
+                {0.86f, 0.57f, 190, -10}, {0.06f, 0.62f, 150, 8}};
+        cloudShapes = new Path[clouds.length];
+        for (int i = 0; i < clouds.length; i++) {
+            Path p = new Path();
+            int puffs = 5 + rnd.nextInt(3);
+            for (int k = 0; k < puffs; k++) {
+                float u = -0.4f + 0.8f * k / (puffs - 1);
+                float rx = 0.13f + rnd.nextFloat() * 0.09f, ry = rx * (0.55f + rnd.nextFloat() * 0.25f) * (1 - Math.abs(u) * 0.8f);
+                float y = -ry * 0.55f + (rnd.nextFloat() - 0.5f) * 0.03f;
+                p.addOval(new RectF(u - rx, y - ry, u + rx, y + ry), Path.Direction.CW);
+            }
+            p.addOval(new RectF(-0.5f, -0.035f, 0.5f, 0.06f), Path.Direction.CW);
+            cloudShapes[i] = p;
+        }
+        cloudNight.setShader(new LinearGradient(0, -0.22f, 0, 0.06f, 0x5A8C8FB8, 0x2E3A3D66, Shader.TileMode.CLAMP));
+        cloudDawn.setShader(new LinearGradient(0, -0.22f, 0, 0.06f, new int[] {0x99B07AA8, 0xC7F29A8E, 0xE6FFC98A},
+                new float[] {0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        // A flock in a loose V: the leader first, the others behind it to either side.
+        birds = new float[7][];
+        for (int i = 0; i < birds.length; i++) {
+            int row = (i + 1) / 2, side = i == 0 ? 0 : (i % 2 == 0 ? 1 : -1);
+            birds[i] = new float[] {row * 21 + rnd.nextFloat() * 6, side * row * 13 + (rnd.nextFloat() - 0.5f) * 5,
+                    6.5f + rnd.nextFloat() * 2.5f, rnd.nextFloat() * 6.28f, 0.016f + rnd.nextFloat() * 0.006f};
+        }
+        wing.setStyle(Paint.Style.STROKE);
+        wing.setStrokeCap(Paint.Cap.ROUND);
+        wing.setStrokeJoin(Paint.Join.ROUND);
+        wing.setColor(0xF0160C1A);
+        om.setTextAlign(Paint.Align.CENTER);
+        om.setFakeBoldText(true);
         // A clay lamp's bowl (2 wide), and its flame (pointed, round below).
         bowl.moveTo(-1, 0);
         bowl.quadTo(-0.9f, 0.62f, 0, 0.62f);
@@ -165,6 +207,43 @@ final class IntroScene extends View {
             canvas.drawCircle(s[0] * w, s[1] * h, s[2], paint);
         }
 
+        // Clouds drifting: grey-blue in the night, lit pink and gold from below as the day comes.
+        for (int i = 0; i < clouds.length; i++) {
+            float[] cl = clouds[i];
+            float cw = cl[2] * d;
+            canvas.save();
+            canvas.translate(cl[0] * w + cl[3] * d * t / 1000f, cl[1] * h);
+            canvas.scale(cw, cw);
+            cloudNight.setAlpha(Math.round(255 * (1 - dawn)));
+            canvas.drawPath(cloudShapes[i], cloudNight);
+            if (dawn > 0) {
+                cloudDawn.setAlpha(Math.round(255 * dawn));
+                canvas.drawPath(cloudShapes[i], cloudDawn);
+            }
+            canvas.restore();
+        }
+
+        // A flock of birds flying across the waking sky, wings beating.
+        float fly = (t - BIRDS_FROM) / (BIRDS_TO - BIRDS_FROM);
+        if (fly > 0 && fly < 1) {
+            float lx = -0.12f * w + fly * 1.3f * w, ly = h * (0.30f - 0.09f * fly) + (float) Math.sin(fly * 9) * 3 * d;
+            float fade = Math.min(1f, Math.min(fly / 0.06f, (1 - fly) / 0.06f));
+            wing.setAlpha(Math.round(240 * fade));
+            for (float[] b : birds) {
+                float bs = b[2] * d, beat = (float) Math.sin(t * b[4] + b[3]);
+                bird.reset();
+                bird.moveTo(-1, -0.35f * beat);
+                bird.quadTo(-0.45f, -0.55f * beat - 0.15f, 0, 0.12f);
+                bird.quadTo(0.45f, -0.55f * beat - 0.15f, 1, -0.35f * beat);
+                canvas.save();
+                canvas.translate(lx - b[0] * d, ly + b[1] * d);
+                canvas.scale(bs, bs);
+                wing.setStrokeWidth(0.2f);
+                canvas.drawPath(bird, wing);
+                canvas.restore();
+            }
+        }
+
         // First light behind the hills, and the sun rising into the middle.
         if (dawn > 0) {
             canvas.save();
@@ -194,10 +273,27 @@ final class IntroScene extends View {
             sun.setAlpha(Math.round(255 * a * (0.55f + 0.45f * e)));
             canvas.drawCircle(0, 0, 1, sun);
             canvas.restore();
+            // ॐ glows in the sun as it climbs, then gives way to the light the doors come out of.
+            float oa = smooth((t - OM_FROM) / 230f) * (1 - smooth((t - (OM_TO - 260)) / 260f)) * a;
+            if (oa > 0) {
+                float size = r * 1.15f * (0.9f + 0.1f * smooth((t - OM_FROM) / 500f));
+                om.setTextSize(size);
+                om.setColor(0xFFB3410E);
+                om.setAlpha(Math.round(235 * oa));
+                om.setShadowLayer(size * 0.12f, 0, 0, (Math.round(200 * oa) << 24) | 0xFFF3C4);
+                canvas.drawText("ॐ", sx, sy + size * 0.34f, om);
+            }
         }
 
-        // The seven hills, far to near; the vimana on the holy hill, golden in the dawn.
+        // The seven hills, far to near; the vimana on the holy hill, golden in the dawn. They come
+        // slowly nearer - the near ones more - as if walking towards them.
+        float push = smooth(t / PUSH_TO);
         for (int i = 0; i < HILLS; i++) {
+            float depth = i / (float) (HILLS - 1);
+            canvas.save();
+            canvas.translate(0, h * 0.022f * depth * push);
+            float grow = 1 + (0.012f + 0.035f * depth) * push;
+            canvas.scale(grow, grow, w / 2f, h);
             paint.setColor(mix(hillNight[i], hillDawn[i], dawn));
             canvas.drawPath(hills[i], paint);
             if (i == 2) {
@@ -217,6 +313,7 @@ final class IntroScene extends View {
                 canvas.drawPath(temple, paint);
                 canvas.restore();
             }
+            canvas.restore();
         }
 
         // Golden embers drifting up from the hills.
