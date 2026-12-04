@@ -39,6 +39,11 @@ public class AdminShots {
         try (FileOutputStream o = new FileOutputStream(new File(DIR, name + ".png"))) {
             b.compress(Bitmap.CompressFormat.PNG, 100, o);
         }
+        // A small copy (half size, JPEG) for the run's log.
+        Bitmap small = Bitmap.createScaledBitmap(b, b.getWidth() / 2, b.getHeight() / 2, true);
+        try (FileOutputStream o = new FileOutputStream(new File(DIR, name + ".jpg"))) {
+            small.compress(Bitmap.CompressFormat.JPEG, 82, o);
+        }
     }
 
     static void shot(View v, int w, int h, String name) throws Exception {

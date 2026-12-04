@@ -108,10 +108,9 @@ jobs:
         if: ${{ inputs.app == 'admin' }}
         run: |
           cd shots
-          for f in *.png; do
-            n="${f%.png}"
-            convert "$f" -resize 540x -strip -quality 82 "$n.jpg"
+          for f in *.jpg; do
+            n="${f%.jpg}"
             echo "===BEGIN $n==="
-            base64 -w 160 "$n.jpg"
+            base64 -w 160 "$f"
             echo "===END $n==="
           done
