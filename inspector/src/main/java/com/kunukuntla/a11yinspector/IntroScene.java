@@ -29,8 +29,8 @@ final class IntroScene extends View {
     static final float SUN_FROM = 200, SUN_TO = 950, SUN_OUT_FROM = 880, SUN_OUT_TO = 1180;
     static final float LAMPS_FROM = 1250, LAMP_STEP = 95;
     static final float EMBERS_FROM = 500;
-    /** The birds cross the sky; ॐ glows in the sun; the hills come nearer until... (ms). */
-    static final float BIRDS_FROM = 250, BIRDS_TO = 2350, OM_FROM = 430, OM_TO = 1200, PUSH_TO = 2400;
+    /** The birds cross the sky (across the rising sun, gone before the doors are there); ॐ glows in the sun; the hills come nearer until... (ms). */
+    static final float BIRDS_FROM = 150, BIRDS_TO = 1300, OM_FROM = 430, OM_TO = 1200, PUSH_TO = 2400;
 
     private static final int HILLS = 7;
     /** The lamps' lighting order: from the middle out. */
@@ -207,41 +207,22 @@ final class IntroScene extends View {
             canvas.drawCircle(s[0] * w, s[1] * h, s[2], paint);
         }
 
-        // Clouds drifting: grey-blue in the night, lit pink and gold from below as the day comes.
+        // Clouds drifting: grey-blue in the night, lit pink and gold from below as the day comes -
+        // thinning once the doors have opened (the darshan, the name and the chant in front of them).
+        float thin = 1 - 0.65f * smooth((t - 1800) / 700f);
         for (int i = 0; i < clouds.length; i++) {
             float[] cl = clouds[i];
             float cw = cl[2] * d;
             canvas.save();
             canvas.translate(cl[0] * w + cl[3] * d * t / 1000f, cl[1] * h);
             canvas.scale(cw, cw);
-            cloudNight.setAlpha(Math.round(255 * (1 - dawn)));
+            cloudNight.setAlpha(Math.round(255 * (1 - dawn) * thin));
             canvas.drawPath(cloudShapes[i], cloudNight);
             if (dawn > 0) {
-                cloudDawn.setAlpha(Math.round(255 * dawn));
+                cloudDawn.setAlpha(Math.round(255 * dawn * thin));
                 canvas.drawPath(cloudShapes[i], cloudDawn);
             }
             canvas.restore();
-        }
-
-        // A flock of birds flying across the waking sky, wings beating.
-        float fly = (t - BIRDS_FROM) / (BIRDS_TO - BIRDS_FROM);
-        if (fly > 0 && fly < 1) {
-            float lx = -0.12f * w + fly * 1.3f * w, ly = h * (0.30f - 0.09f * fly) + (float) Math.sin(fly * 9) * 3 * d;
-            float fade = Math.min(1f, Math.min(fly / 0.06f, (1 - fly) / 0.06f));
-            wing.setAlpha(Math.round(240 * fade));
-            for (float[] b : birds) {
-                float bs = b[2] * d, beat = (float) Math.sin(t * b[4] + b[3]);
-                bird.reset();
-                bird.moveTo(-1, -0.35f * beat);
-                bird.quadTo(-0.45f, -0.55f * beat - 0.15f, 0, 0.12f);
-                bird.quadTo(0.45f, -0.55f * beat - 0.15f, 1, -0.35f * beat);
-                canvas.save();
-                canvas.translate(lx - b[0] * d, ly + b[1] * d);
-                canvas.scale(bs, bs);
-                wing.setStrokeWidth(0.2f);
-                canvas.drawPath(bird, wing);
-                canvas.restore();
-            }
         }
 
         // First light behind the hills, and the sun rising into the middle.
@@ -282,6 +263,27 @@ final class IntroScene extends View {
                 om.setAlpha(Math.round(235 * oa));
                 om.setShadowLayer(size * 0.12f, 0, 0, (Math.round(200 * oa) << 24) | 0xFFF3C4);
                 canvas.drawText("ॐ", sx, sy + size * 0.34f, om);
+            }
+        }
+
+        // A flock of birds flying up across the waking sky, wings beating - dark against the rising sun.
+        float fly = (t - BIRDS_FROM) / (BIRDS_TO - BIRDS_FROM);
+        if (fly > 0 && fly < 1) {
+            float lx = -0.12f * w + fly * 1.3f * w, ly = h * (0.50f - 0.30f * fly - 0.06f * fly * fly) + (float) Math.sin(fly * 9) * 3 * d;
+            float fade = Math.min(1f, Math.min(fly / 0.06f, (1 - fly) / 0.06f));
+            wing.setAlpha(Math.round(240 * fade));
+            for (float[] b : birds) {
+                float bs = b[2] * d, beat = (float) Math.sin(t * b[4] + b[3]);
+                bird.reset();
+                bird.moveTo(-1, -0.35f * beat);
+                bird.quadTo(-0.45f, -0.55f * beat - 0.15f, 0, 0.12f);
+                bird.quadTo(0.45f, -0.55f * beat - 0.15f, 1, -0.35f * beat);
+                canvas.save();
+                canvas.translate(lx - b[0] * d, ly + b[1] * d);
+                canvas.scale(bs, bs);
+                wing.setStrokeWidth(0.2f);
+                canvas.drawPath(bird, wing);
+                canvas.restore();
             }
         }
 

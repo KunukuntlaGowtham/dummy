@@ -595,11 +595,13 @@ final class Intro {
         private float t, cx = -1, cy = -1;
         /** The shower's see-through-ness (1 as it is, 0 gone), as the intro fades. */
         private float shower = 1;
-        /** The trail and the burst: {x, y, speed x, speed y (px a second), born (ms), life (ms), size, petal (1) or sparkle (0), colour, spin}. */
+        /** The trail and the burst: {x, y, speed x, speed y (px a second), born (ms after {@link #epoch}), life (ms), size, petal (1) or sparkle (0), colour, spin}. */
         private final float[][] flecks = new float[160][];
+        /** Their times are kept from here (a float can't hold the phone's running time to the ms). */
+        private final long epoch = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
         private int nextFleck;
         private final Random spray = new Random(7);
-        /** The landing's ring of light: when (ms, 0 none), where, how big the picture it lands in. */
+        /** The landing's ring of light: when (ms after {@link #epoch}, 0 none), where, how big the picture it lands in. */
         private long ringAt;
         private float ringX, ringY, ringR;
         private static final float RING_MS = 650;
@@ -657,33 +659,34 @@ final class Intro {
 
         /** Gold left behind at (x, y) by the picture (radius {@code r}) flying towards ({@code dx}, {@code dy}). */
         void trail(float x, float y, float dx, float dy, float r) {
-            long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+            long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis() - epoch;
             float len = (float) Math.hypot(dx, dy), ux = len > 0 ? dx / len : 0, uy = len > 0 ? dy / len : 0;
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 4; i++) {
                 float aside = (spray.nextFloat() - 0.5f) * r * 1.1f, back = r * (0.15f + spray.nextFloat() * 0.55f);
                 add(x - ux * back - uy * aside, y - uy * back + ux * aside, (spray.nextFloat() - 0.5f) * 50 * d,
-                        (spray.nextFloat() * 40 + 15) * d, now, 420 + spray.nextFloat() * 340,
-                        (2 + spray.nextFloat() * 3.5f) * d, 0, GOLDS[spray.nextInt(GOLDS.length)]);
+                        (spray.nextFloat() * 40 + 15) * d, now, 480 + spray.nextFloat() * 380,
+                        (2.5f + spray.nextFloat() * 3.5f) * d, 0, GOLDS[spray.nextInt(GOLDS.length)]);
             }
             invalidate();
         }
 
         /** The picture has landed at (x, y), in a round picture of radius {@code r}: petals and sparkles burst out, a ring of light spreads. */
         void burst(float x, float y, float r) {
-            long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
-            for (int i = 0; i < 16; i++) {
-                double a = 2 * Math.PI * (i + spray.nextFloat() * 0.6f) / 16;
-                float v = (150 + spray.nextFloat() * 170) * d, px = x + (float) Math.cos(a) * r * 0.6f, py = y + (float) Math.sin(a) * r * 0.6f;
-                add(px, py, (float) Math.cos(a) * v, (float) Math.sin(a) * v, now, 650 + spray.nextFloat() * 250,
-                        (4.5f + spray.nextFloat() * 4) * d, 1, PETAL_COLOURS[spray.nextInt(PETAL_COLOURS.length)]);
+            long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis() - epoch;
+            for (int i = 0; i < 20; i++) {
+                double a = 2 * Math.PI * (i + spray.nextFloat() * 0.6f) / 20;
+                float v = (170 + spray.nextFloat() * 190) * d, px = x + (float) Math.cos(a) * r * 0.6f, py = y + (float) Math.sin(a) * r * 0.6f;
+                add(px, py, (float) Math.cos(a) * v, (float) Math.sin(a) * v, now, 700 + spray.nextFloat() * 300,
+                        (6 + spray.nextFloat() * 4.5f) * d, 1, PETAL_COLOURS[spray.nextInt(PETAL_COLOURS.length)]);
             }
-            for (int i = 0; i < 12; i++) {
+            for (int i = 0; i < 14; i++) {
                 double a = 2 * Math.PI * spray.nextFloat();
-                float v = (90 + spray.nextFloat() * 200) * d;
+                float v = (90 + spray.nextFloat() * 220) * d;
                 add(x + (float) Math.cos(a) * r * 0.5f, y + (float) Math.sin(a) * r * 0.5f, (float) Math.cos(a) * v,
-                        (float) Math.sin(a) * v, now, 450 + spray.nextFloat() * 300, (3 + spray.nextFloat() * 4) * d, 0, 0xFFFFE6A0);
+                        (float) Math.sin(a) * v, now, 500 + spray.nextFloat() * 350, (3.5f + spray.nextFloat() * 4) * d, 0,
+                        GOLDS[spray.nextInt(GOLDS.length)]);
             }
-            ringAt = now;
+            ringAt = Math.max(1, now);
             ringX = x;
             ringY = y;
             ringR = Math.max(r, 8 * d);
@@ -692,7 +695,7 @@ final class Intro {
 
         /** How long the trail and the burst still have to play (ms); 0 when they're done. */
         long busyFor() {
-            long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis(), left = 0;
+            long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis() - epoch, left = 0;
             for (float[] f : flecks) {
                 if (f != null) left = Math.max(left, (long) (f[4] + f[5]) - now);
             }
@@ -765,7 +768,7 @@ final class Intro {
 
         /** The trail and the burst: they fly out and slow, petals turning and sinking, sparkles twinkling; all fading. */
         private void drawFlecks(Canvas canvas) {
-            long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+            long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis() - epoch;
             boolean alive = false;
             for (float[] f : flecks) {
                 if (f == null) continue;
@@ -806,9 +809,13 @@ final class Intro {
                 flash.setAlpha(Math.round(255 * fade * fade));
                 canvas.drawCircle(0, 0, 1, flash);
                 canvas.restore();
+                float rr = ringR * (1 + 1.7f * e);
+                ring.setStrokeWidth(d * (5 + 7 * fade)); // its glow
+                ring.setAlpha(Math.round(70 * fade));
+                canvas.drawCircle(ringX, ringY, rr, ring);
                 ring.setStrokeWidth(d * (1 + 2.5f * fade));
-                ring.setAlpha(Math.round(230 * fade));
-                canvas.drawCircle(ringX, ringY, ringR * (1 + 1.7f * e), ring);
+                ring.setAlpha(Math.round(240 * fade));
+                canvas.drawCircle(ringX, ringY, rr, ring);
             }
             if (alive) postInvalidateOnAnimation();
         }
