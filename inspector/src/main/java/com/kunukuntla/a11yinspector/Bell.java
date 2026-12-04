@@ -65,7 +65,7 @@ final class Bell {
         conch(mix, rate, conchAt / 1000.0, 1.6, 261.63, 0.55);
         // Birds, waking as the day breaks: a call now and then as the flock flies over.
         java.util.Random birds = new java.util.Random(21);
-        for (int after : new int[] {250, 490, 760, 1040, 1320}) {
+        for (int after : new int[] {150, 360, 580, 800, 1020}) {
             birdCall(mix, rate, (conchAt + after) / 1000.0, 0.09 + birds.nextDouble() * 0.05, birds);
         }
         strike(mix, rate, bellAt / 1000.0, 3.2, 523.25, PARTIALS, 0.9);
