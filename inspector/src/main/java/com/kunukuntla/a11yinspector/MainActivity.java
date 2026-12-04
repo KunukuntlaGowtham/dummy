@@ -1319,8 +1319,8 @@ public class MainActivity extends Activity {
             old.setTextColor(ui.red);
             box.addView(old);
         }
-        box.addView(ui.body("• Buttons disappear after a while (Xiaomi, Redmi, POCO, Oppo, Realme, Vivo, OnePlus): "
-                + "set Battery to No restrictions and allow Autostart."));
+        box.addView(ui.body("• Buttons disappear after a while, or a first press on them does nothing (Xiaomi, Redmi, "
+                + "POCO, Oppo, Realme, Vivo, OnePlus): set Battery to No restrictions and allow Autostart."));
         box.addView(ui.body("• Android 13+: the Accessibility switch is greyed out (\"Restricted setting\"): App info → ⋮ → "
                 + "Allow restricted settings."));
         box.addView(ui.body("• Dark mode or a vivid screen colour setting can change colours: if Go picks the wrong "
@@ -1333,6 +1333,28 @@ public class MainActivity extends Activity {
         LinearLayout buttons = ui.buttonRow(battery, info);
         buttons.setPadding(0, ui.dp(10), 0, 0);
         box.addView(buttons);
+        // A press on a round button that did nothing: what the phone passed on, to send.
+        TextView taps = ui.body("👆 A press on a round button did nothing? Copy what the phone passed on for the last "
+                + "presses (only button names and times) and send it.");
+        taps.setPadding(0, ui.dp(14), 0, ui.dp(2));
+        box.addView(taps);
+        TextView copyTaps = ui.tonal("Copy the last presses");
+        copyTaps.setOnClickListener(v -> {
+            String log = TouchLog.text();
+            if (log.isEmpty()) {
+                Toast.makeText(this, "No press on a round button yet (since the buttons came on)", Toast.LENGTH_LONG).show();
+                return;
+            }
+            String head = "Gowtham build " + Updater.current() + " · Android " + Build.VERSION.RELEASE + " · "
+                    + (Build.MANUFACTURER + " " + Build.MODEL).trim() + "\n";
+            ClipboardManager cb = getSystemService(ClipboardManager.class);
+            if (cb != null) cb.setPrimaryClip(ClipData.newPlainText("Gowtham presses", head + log));
+            Toast.makeText(this, "👆 Copied - paste it in the chat", Toast.LENGTH_LONG).show();
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = ui.dp(8);
+        box.addView(copyTaps, clp);
         return ui.pad(box);
     }
 

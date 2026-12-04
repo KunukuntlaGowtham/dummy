@@ -186,55 +186,32 @@ final class FastTick {
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = x;
         lp.y = y;
-        Handler h = ui();
-        int slop = ViewConfiguration.get(service).getScaledTouchSlop();
-        float[] down = new float[2];
-        int[] start = new int[2];
-        boolean[] dragged = {false}, longDone = {false};
-        Runnable longPress = () -> {
-            longDone[0] = true;
-            Safe.run("⚡ Fast", () -> onLongPress.accept(b));
-        };
-        b.setOnTouchListener((v, e) -> {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    down[0] = e.getRawX();
-                    down[1] = e.getRawY();
-                    start[0] = lp.x;
-                    start[1] = lp.y;
-                    dragged[0] = false;
-                    longDone[0] = false;
-                    v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start();
-                    if (onLongPress != null) h.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
-                    if (!dragged[0] && Math.hypot(dx, dy) > slop) {
-                        dragged[0] = true;
-                        h.removeCallbacks(longPress);
-                    }
-                    if (dragged[0]) {
-                        lp.x = start[0] + (int) dx;
-                        lp.y = start[1] + (int) dy;
-                        try {
-                            wm.updateViewLayout(b, lp);
-                        } catch (RuntimeException ignored) {
-                        }
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
-                    h.removeCallbacks(longPress);
-                    if (!dragged[0] && !longDone[0]) Safe.run("⚡ Fast", () -> onTap.accept(b));
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
-                    h.removeCallbacks(longPress);
-                    return true;
-                default:
-                    return true;
+        RoundTouch.Mover mover = new RoundTouch.Mover() {
+            @Override
+            public void moveTo(int nx, int ny) {
+                lp.x = nx;
+                lp.y = ny;
+                try {
+                    wm.updateViewLayout(b, lp);
+                } catch (RuntimeException ignored) {
+                }
             }
-        });
+
+            @Override
+            public int x() {
+                return lp.x;
+            }
+
+            @Override
+            public int y() {
+                return lp.y;
+            }
+        };
+        String name = label.replace('\n', ' ');
+        b.setOnTouchListener(new RoundTouch(name, ui(), ViewConfiguration.get(service).getScaledTouchSlop(), mover,
+                () -> Safe.run("⚡ Fast", () -> onTap.accept(b)),
+                onLongPress == null ? null : () -> Safe.run("⚡ Fast", () -> onLongPress.accept(b)),
+                true, null));
         try {
             wm.addView(b, lp);
             return b;
@@ -336,6 +313,8 @@ final class FastTick {
         }
         if (!lastReport.isEmpty()) all.append("\n\n----- ⚡ LAST RUN -----\n").append(lastReport);
         if (FINISH.length() > 0) all.append("\n----- ⚡ AFTER THE TICKING -----\n").append(FINISH);
+        String touches = TouchLog.text();
+        if (!touches.isEmpty()) all.append("\n----- 👆 TOUCHES ON THE ROUND BUTTONS (oldest first) -----\n").append(touches);
         String errors = Safe.notes();
         if (!errors.isEmpty()) all.append("\n----- ⚠ STEPS THAT WENT WRONG (caught, the app kept going) -----\n").append(errors);
         return all.toString();
