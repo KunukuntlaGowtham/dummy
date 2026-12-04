@@ -14,7 +14,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -40,6 +39,9 @@ import java.util.Map;
  * running Gowtham - stop a phone (its buttons die, your message shows), turn single buttons off,
  * block a phone, remove a person (all their phones), or stop everyone at once. The list refreshes
  * every 20 s; a phone that checked in within the last 90 s shows as online.
+ *
+ * <p>In the Gowtham app's look: black and saffron gold, dawn over the seven hills behind the
+ * header, the picture in its ring of living flames, ఓం నమో వేంకటేశాయ, gold-edged cards.
  */
 public class MainActivity extends Activity {
 
@@ -54,13 +56,22 @@ public class MainActivity extends Activity {
     private boolean listShown, busy;
     private ScrollView listScroll;
 
+    private Ui ui;
+    /** The phones page while it is shown: a refresh redraws only its list and its counts. */
+    private LinearLayout listPage, listBox, countsRow;
+    private TextView whoView, titleView;
+    /** What is alive on the screen (the dawn, the flames): it rests when untouched, a touch wakes it. */
+    private final List<View> living = new ArrayList<>();
+
     private SharedPreferences prefs() {
         return getSharedPreferences("session", MODE_PRIVATE);
     }
 
     @Override
     protected void onCreate(Bundle b) {
+        ui = new Ui(this);
         super.onCreate(b);
+        bars();
         SharedPreferences sp = prefs();
         token = sp.getString("access", "");
         refresh = sp.getString("refresh", "");
@@ -80,14 +91,30 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        wake();
         main.removeCallbacks(autoRefresh);
         main.postDelayed(autoRefresh, REFRESH_MS);
+        main.removeCallbacks(shineLoop);
+        main.postDelayed(shineLoop, 2500);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         main.removeCallbacks(autoRefresh);
+        main.removeCallbacks(shineLoop);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) wake();
+        return super.dispatchTouchEvent(ev);
+    }
+
+    /** The dawn and the flames move again (they rest 45 s after the last touch). */
+    private void wake() {
+        Ornament.touched();
+        for (View v : living) v.invalidate();
     }
 
     /** The list read again every 20 s while the app is open (last seen, online, states). */
@@ -103,22 +130,34 @@ public class MainActivity extends Activity {
 
     private void showLogin() {
         listShown = false;
-        LinearLayout box = column();
-        box.setPadding(dp(24), dp(40), dp(24), dp(24));
-        box.addView(title("Gowtham Admin"));
-        box.addView(label("Sign in with your admin login (an email listed in public.admins)."));
-        EditText email = field("Email", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        listPage = null;
+        living.clear();
+        LinearLayout box = centred();
+        brand(box, "🔐 Admin sign-in");
+        LinearLayout card = ui.cardBox();
+        card.setPadding(ui.dp(18), ui.dp(20), ui.dp(18), ui.dp(18));
+        card.setElevation(ui.dp(6));
+        card.addView(fieldLabel("Email"));
+        EditText email = field("you@example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         email.setText(prefs().getString("email", ""));
-        EditText pass = field("Password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(email);
-        box.addView(pass);
-        Button in = button("Sign in", 0xFFC62828);
-        box.addView(in);
+        card.addView(email);
+        card.addView(fieldLabel("Password"));
+        EditText pass = field("Your admin password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pass.setTypeface(Typeface.DEFAULT); // not the password fields' typewriter letters
+        card.addView(pass);
+        TextView note = ui.text("An admin login: an email listed in public.admins.", 12.5f, ui.text2, false);
+        note.setPadding(ui.dp(2), 0, ui.dp(2), ui.dp(12));
+        card.addView(note);
+        TextView in = ui.primary("Sign in");
+        card.addView(in, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(card, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         in.setOnClickListener(v -> {
             in.setEnabled(false);
+            in.setAlpha(0.6f);
             String e = email.getText().toString().trim();
             signIn(e, pass.getText().toString(), err -> {
                 in.setEnabled(true);
+                in.setAlpha(1f);
                 if (err.isEmpty()) {
                     prefs().edit().putString("email", e).apply();
                     load(true);
@@ -127,9 +166,7 @@ public class MainActivity extends Activity {
                 }
             });
         });
-        ScrollView sc = new ScrollView(this);
-        sc.addView(box);
-        setContentView(sc);
+        setContentView(dawnPage(box));
     }
 
     private void signIn(String email, String password, java.util.function.Consumer<String> done) {
@@ -230,7 +267,8 @@ public class MainActivity extends Activity {
     }
 
     private void showDevices(JSONArray arr, JSONObject status) {
-        int keepY = listShown && listScroll != null ? listScroll.getScrollY() : 0;
+        boolean again = listShown && listPage != null; // a refresh: the page stays, its list is redrawn
+        int keepY = again && listScroll != null ? listScroll.getScrollY() : 0;
         boolean stopAll = status != null && status.optBoolean("stop_all", false);
         boolean kill = status != null && status.optBoolean("kill", false);
 
@@ -245,75 +283,149 @@ public class MainActivity extends Activity {
             if (d.optBoolean("stopped") || d.optBoolean("revoked") || !d.optBoolean("active", true)) stopped++;
         }
 
-        LinearLayout box = column();
-        box.setPadding(dp(16), dp(24), dp(16), dp(32));
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t = title("Gowtham Admin");
-        head.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView out = small("Sign out", 0xFF5F6368);
-        out.setOnClickListener(v -> signOut());
-        head.addView(out);
-        box.addView(head);
+        if (!again) listPage();
+        // The header: who is signed in, and the counts.
+        String who = prefs().getString("email", "");
+        whoView.setText(who.isEmpty() ? "Signed in" : who);
+        countsRow.removeAllViews();
+        countsRow.addView(count("📱 " + arr.length() + (arr.length() == 1 ? " phone" : " phones"), 0xFF1C1B21, ui.text));
+        countsRow.addView(count("👥 " + people.size() + (people.size() == 1 ? " person" : " people"), 0xFF1C1B21, ui.text));
+        countsRow.addView(count("● " + online + " online", 0x1F32D74B, ui.green));
+        countsRow.addView(count("⛔ " + stopped + " stopped", stopped > 0 ? 0x24FF453A : 0xFF1C1B21, stopped > 0 ? ui.red : ui.text2));
 
-        TextView summary = label(arr.length() + " phone(s) · " + people.size() + " person(s) · 🟢 " + online
-                + " online · ⛔ " + stopped + " stopped/blocked");
-        box.addView(summary);
+        listBox.removeAllViews();
+        if (kill) listBox.addView(notice("⚠ The kill switch is ON (app_config 'kill'): every app is locked. Turn it off in SQL.", ui.red));
+        if (stopAll) listBox.addView(notice("⛔ EVERYONE IS STOPPED. No phone can tick until you resume.", ui.red));
+        if (status == null) listBox.addView(notice("Re-run admin_controls.sql to see the Stop-everyone state here.", ui.orange));
 
-        if (kill) box.addView(notice("⚠ The kill switch is ON (app_config 'kill'): every app is locked. Turn it off in SQL.", 0xFFC62828));
-        if (stopAll) box.addView(notice("⛔ EVERYONE IS STOPPED. No phone can tick until you resume.", 0xFFC62828));
-        if (status == null) box.addView(notice("Re-run admin_controls.sql to see the Stop-everyone state here.", 0xFFEF6C00));
-
-        LinearLayout top = new LinearLayout(this);
-        Button all = button(stopAll ? "▶ Resume everyone" : "⛔ Stop everyone", stopAll ? 0xFF2E7D32 : 0xFFC62828);
+        // Everyone at once, and the list again.
+        TextView all = stopAll ? ui.primary("▶ Resume everyone") : ui.destructive("⛔ Stop everyone");
         all.setOnClickListener(v -> confirm(stopAll ? "Resume everyone?" : "Stop EVERY phone?",
                 stopAll ? "All phones can tick again (unless stopped one by one)."
                         : "Every phone's buttons stop within ~30 s, with your message.",
                 () -> rpcThen("admin_stop_all", obj("p_on", !stopAll), stopAll ? "Everyone resumed" : "Everyone stopped")));
-        top.addView(all, weight(0, 6));
-        Button again = button("↻ Refresh", 0xFF455A64);
-        again.setOnClickListener(v -> load(false));
-        top.addView(again, weight(6, 0));
-        box.addView(top);
-
-        Button registry = button("🧾 Sevak Registry", 0xFF0F0F0F);
-        registry.setTextColor(0xFFFFE500);
+        TextView again2 = ui.tonal("↻ Refresh");
+        again2.setOnClickListener(v -> load(false));
+        for (TextView b : new TextView[] {all, again2}) {
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            b.setPadding(ui.dp(12), ui.dp(13), ui.dp(12), ui.dp(13));
+        }
+        LinearLayout actions = ui.buttonRow(all, again2);
+        actions.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), 0);
+        listBox.addView(actions);
+        TextView registry = ui.primary("🧾 Sevak Registry");
         registry.setOnClickListener(v -> startActivity(new android.content.Intent(this, RegistryActivity.class)));
-        box.addView(registry);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.setMargins(ui.dp(16), ui.dp(10), ui.dp(16), 0);
+        listBox.addView(registry, rlp);
 
-        if (arr.length() == 0) box.addView(label("No phones yet. A phone shows here after it signs in once."));
-        for (Map.Entry<String, List<JSONObject>> p : people.entrySet()) box.addView(personCard(p.getKey(), p.getValue()));
-
-        listScroll = new ScrollView(this);
-        listScroll.addView(box);
-        setContentView(listScroll);
+        listBox.addView(sectionTitle(people.isEmpty() ? "People" : "People · " + people.size()));
+        if (arr.length() == 0) listBox.addView(ui.footnote("No phones yet. A phone shows here after it signs in once."));
+        boolean first = true;
+        for (Map.Entry<String, List<JSONObject>> p : people.entrySet()) {
+            View card = personCard(p.getKey(), p.getValue());
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.topMargin = first ? 0 : ui.dp(12);
+            listBox.addView(card, clp);
+            first = false;
+        }
         listShown = true;
         int y = keepY;
         ScrollView sv = listScroll;
         sv.post(() -> sv.scrollTo(0, y)); // stays where you were after a change
     }
 
+    /** The phones page: the header in its dawn (picture, ఓం నమో వేంకటేశాయ, Sign out, the name, the counts), a gold lotus line, the list. */
+    private void listPage() {
+        living.clear();
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackground(warmPage());
+        page.setClipChildren(false);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(ui.dp(22), ui.dp(12), ui.dp(22), ui.dp(8));
+        head.setClipChildren(false);
+        head.setClipToPadding(false); // the picture's flames and halo reach into the margin
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setClipChildren(false);
+        top.addView(emblem(badge(54)), new LinearLayout.LayoutParams(ui.dp(54), ui.dp(54)));
+        TextView om = omLine(13);
+        om.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+        om.setSingleLine(true);
+        om.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(om, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView out = ui.tonal("Sign out");
+        out.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        out.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
+        out.setOnClickListener(v -> confirm("Sign out?", "You can sign in again with your admin login.", this::signOut));
+        top.addView(out);
+        head.addView(top);
+        LinearLayout name = nameRow(36);
+        name.setPadding(0, ui.dp(12), 0, 0);
+        head.addView(name);
+        whoView = ui.text("", 13.5f, ui.text2, false);
+        whoView.setSingleLine(true);
+        whoView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        head.addView(whoView);
+        countsRow = new LinearLayout(this);
+        countsRow.setGravity(Gravity.CENTER_VERTICAL);
+        HorizontalScrollView wide = new HorizontalScrollView(this);
+        wide.setHorizontalScrollBarEnabled(false);
+        wide.addView(countsRow);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.topMargin = ui.dp(12);
+        head.addView(wide, wlp);
+
+        Ornament.Dawn dawn = new Ornament.Dawn(this, ui.density);
+        living.add(dawn);
+        dawn.addView(head, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.addView(dawn);
+        page.addView(new Ornament.Divider(this, ui.density), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(16)));
+
+        listScroll = new ScrollView(this);
+        listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setPadding(0, ui.dp(2), 0, ui.dp(32));
+        listScroll.addView(listBox);
+        page.addView(listScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        insets(page, head, ui.dp(12));
+        listPage = page;
+        setContentView(page);
+    }
+
+    /** A person: who, how many phones, Remove / Restore - then each phone - in a gold-edged card. */
     private View personCard(String email, List<JSONObject> phones) {
         boolean active = phones.get(0).optBoolean("active", true);
-        LinearLayout card = card(active ? 0xFFF1F3F4 : 0xFFFBE3E3);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView who = new TextView(this);
-        who.setText("👤 " + email + (active ? "" : "  · LICENCE REMOVED"));
-        who.setTextColor(active ? 0xFF22262A : 0xFFC62828);
-        who.setTextSize(15);
-        who.setTypeface(Typeface.DEFAULT_BOLD);
-        row.addView(who, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView act = small(active ? "Remove person" : "Restore", active ? 0xFFC62828 : 0xFF2E7D32);
+        TextView act = active ? ui.destructive("Remove") : ui.goldPill("Restore");
+        act.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        act.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
         act.setOnClickListener(v -> confirm(active ? "Remove " + email + "?" : "Restore " + email + "?",
                 active ? "Every phone of this login stops within ~30 s, and no new phone can sign in with it."
                         : "This login can use the app again.",
                 () -> rpcThen("admin_set_license", obj("p_email", email, "p_active", !active),
                         active ? "Removed - their phones stop" : "Restored")));
-        row.addView(act);
-        card.addView(row);
-        for (JSONObject d : phones) card.addView(phoneView(d));
-        return card;
+        String sub = (phones.size() == 1 ? "1 phone" : phones.size() + " phones") + (active ? "" : " · licence removed");
+        LinearLayout who = ui.row("👤", ui.accent, email, sub, act, null);
+        if (!active) {
+            who.getChildAt(0).setBackground(ui.iconDisc(ui.red));
+            View words = who.getChildAt(1);
+            if (words instanceof LinearLayout && ((LinearLayout) words).getChildCount() > 1) {
+                ((TextView) ((LinearLayout) words).getChildAt(1)).setTextColor(ui.red);
+            }
+        }
+        List<View> rows = new ArrayList<>();
+        rows.add(who);
+        for (JSONObject d : phones) rows.add(phoneView(d));
+        LinearLayout group = ui.group(null, rows.toArray(new View[0]));
+        if (!active && group.getChildCount() > 0) group.getChildAt(0).setBackground(redEdged());
+        return group;
     }
 
     private View phoneView(JSONObject d) {
@@ -325,60 +437,74 @@ public class MainActivity extends Activity {
         JSONArray offArr = d.optJSONArray("buttons_off");
         if (offArr != null) for (int i = 0; i < offArr.length(); i++) off.add(offArr.optString(i));
 
-        LinearLayout v = column();
-        v.setBackgroundColor(Color.TRANSPARENT);
-        v.setPadding(0, dp(10), 0, 0);
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(13));
 
-        TextView phone = new TextView(this);
+        // The phone, and when it was last seen.
         String model = d.optString("model", "");
-        phone.setText((isOnline(d) ? "🟢 " : "⚪ ") + (model.isEmpty() ? "Phone" : model)
-                + " · " + seen(d.optString("last_seen", "")));
-        phone.setTextColor(0xFF22262A);
-        phone.setTextSize(14);
-        v.addView(phone);
+        boolean on = isOnline(d);
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        TextView dot = ui.text(on ? "●" : "○", 13, on ? ui.green : ui.text2, true);
+        dot.setPadding(0, 0, ui.dp(8), 0);
+        line.addView(dot);
+        TextView phone = ui.text(model.isEmpty() ? "Phone" : model, 15.5f, ui.text, true);
+        phone.setSingleLine(true);
+        phone.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        line.addView(phone, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView when = ui.text(seen(d.optString("last_seen", "")), 12.5f, on ? ui.green : ui.text2, false);
+        when.setPadding(ui.dp(8), 0, 0, 0);
+        line.addView(when);
+        v.addView(line);
 
-        TextView state = new TextView(this);
-        String st = revoked ? "● blocked" : stopped ? "● stopped" : "● running";
+        // How it stands: running / stopped / blocked, the buttons turned off, the message it shows.
+        String st = revoked ? "● Blocked" : stopped ? "● Stopped" : "● Running";
         if (!off.isEmpty()) st += " · off: " + String.join(", ", off);
-        if (!message.isEmpty()) st += "\n💬 " + message;
-        state.setText(st);
-        state.setTextColor(revoked || stopped ? 0xFFC62828 : 0xFF2E7D32);
-        state.setPadding(0, dp(2), 0, dp(4));
+        TextView state = ui.text(st, 13.5f, revoked || stopped ? ui.red : ui.green, true);
+        state.setPadding(0, ui.dp(4), 0, 0);
         v.addView(state);
+        if (!message.isEmpty()) {
+            TextView said = ui.text("💬 " + message, 13.5f, ui.goldLight, false);
+            said.setPadding(0, ui.dp(3), 0, 0);
+            v.addView(said);
+        }
 
-        LinearLayout row = new LinearLayout(this);
-        Button stop = button(stopped ? "▶ Allow" : "⛔ Stop", stopped ? 0xFF2E7D32 : 0xFFC62828);
+        // Stop / Allow, Message, Block.
+        TextView stop = stopped ? ui.goldPill("▶ Allow") : ui.destructive("⛔ Stop");
         stop.setOnClickListener(x -> setDevice(deviceId, !stopped, off, message,
                 stopped ? "Allowed - it can tick within ~30 s" : "Stopped - lands within ~30 s"));
-        row.addView(stop, weight(0, 4));
-        Button msg = button("✏ Message", 0xFF1565C0);
+        TextView msg = ui.tonal("✏ Message");
         msg.setOnClickListener(x -> editMessage(deviceId, stopped, off, message));
-        row.addView(msg, weight(4, 4));
-        Button block = button(revoked ? "Unblock" : "Block", 0xFF6A1B9A);
+        TextView block = ui.tonal(revoked ? "Unblock" : "🚫 Block");
         block.setOnClickListener(x -> confirm(revoked ? "Unblock this phone?" : "Block this phone?",
                 revoked ? "It can sign in and work again."
                         : "This phone stops within ~30 s and is logged out at its next check.\n"
-                        + "Note: its place on the licence becomes free - to stop the PERSON, use Remove person.",
+                        + "Note: its place on the licence becomes free - to stop the PERSON, use Remove.",
                 () -> rpcThen("admin_revoke_device", obj("p_device", deviceId, "p_revoked", !revoked),
                         revoked ? "Unblocked" : "Blocked")));
-        row.addView(block, weight(4, 0));
+        for (TextView b : new TextView[] {stop, msg, block}) {
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            b.setPadding(ui.dp(6), ui.dp(9), ui.dp(6), ui.dp(9));
+        }
+        LinearLayout row = ui.buttonRow(stop, msg, block);
+        row.setPadding(0, ui.dp(10), 0, 0);
         v.addView(row);
 
-        // Single buttons off / on (a scrolling row: fits any screen).
+        // Single buttons off / on (a scrolling row: fits any screen): gold when on, red when off.
         LinearLayout chips = new LinearLayout(this);
         for (String key : BTN_KEYS) {
             boolean isOff = off.contains(key);
-            TextView chip = new TextView(this);
-            chip.setText((isOff ? "✕ " : "") + key);
-            chip.setTextColor(isOff ? Color.WHITE : 0xFF22262A);
-            chip.setPadding(dp(12), dp(7), dp(12), dp(7));
-            GradientDrawable cb = new GradientDrawable();
-            cb.setCornerRadius(dp(16));
-            cb.setColor(isOff ? 0xFFC62828 : 0xFFDADCE0);
-            chip.setBackground(cb);
+            TextView chip = ui.text((isOff ? "✕ " : "") + key, 13, isOff ? Color.WHITE : ui.accent, true);
+            chip.setSingleLine(true);
+            chip.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
+            GradientDrawable cb = ui.round(isOff ? 0xFFC62828 : 0xFF1C1B21, 16);
+            cb.setStroke(Math.max(1, ui.dp(1)), isOff ? 0xFFE53935 : 0x66FFB81C);
+            chip.setBackground(ui.pressable(cb, 16));
+            chip.setContentDescription(key + (isOff ? " is off - tap to turn it on" : " is on - tap to turn it off"));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            clp.setMargins(0, 0, dp(6), 0);
+            clp.setMargins(0, 0, ui.dp(6), 0);
             chip.setOnClickListener(x -> {
                 List<String> next = new ArrayList<>(off);
                 if (isOff) next.remove(key);
@@ -389,7 +515,7 @@ public class MainActivity extends Activity {
         }
         HorizontalScrollView wide = new HorizontalScrollView(this);
         wide.setHorizontalScrollBarEnabled(false);
-        wide.setPadding(0, dp(6), 0, 0);
+        wide.setPadding(0, ui.dp(10), 0, 0);
         wide.addView(chips);
         v.addView(wide);
         return v;
@@ -530,7 +656,7 @@ public class MainActivity extends Activity {
         return "seen " + (h / 24) + " days ago";
     }
 
-    // ---- little UI helpers ----
+    // ---- dialogs and small helpers ----
 
     private void confirm(String title, String text, Runnable yes) {
         new AlertDialog.Builder(this).setTitle(title).setMessage(text)
@@ -547,74 +673,276 @@ public class MainActivity extends Activity {
         return o;
     }
 
-    private LinearLayout column() {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackgroundColor(Color.WHITE);
-        return l;
+    // ---- the look: black and gold, as the Gowtham app ----
+
+    /** The window drawn under the status and navigation bars (Android 15 does it anyway), the bars see-through. */
+    private void bars() {
+        android.view.Window w = getWindow();
+        w.getDecorView(); // made first: its insets controller is read from it (null before)
+        w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            android.view.WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                c.setSystemBarsAppearance(0, android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+            }
+        } else {
+            w.setStatusBarColor(ui.wash[0]);
+            w.setNavigationBarColor(ui.bg);
+        }
     }
 
-    private LinearLayout card(int colour) {
-        LinearLayout card = column();
-        card.setPadding(dp(14), dp(12), dp(14), dp(14));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
-        bg.setColor(colour);
-        card.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, dp(10), 0, 0);
-        card.setLayoutParams(lp);
-        return card;
+    /** The status bar's height on {@code top} (as padding), the navigation bar's (and keyboard's) under {@code root}. */
+    private void insets(View root, View top, int topPad) {
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            int t, b;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets s = in.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                android.graphics.Insets k = in.getInsets(android.view.WindowInsets.Type.ime());
+                t = s.top;
+                b = Math.max(s.bottom, k.bottom);
+            } else {
+                t = in.getSystemWindowInsetTop();
+                b = in.getSystemWindowInsetBottom();
+            }
+            if (top != null) top.setPadding(top.getPaddingLeft(), t + topPad, top.getPaddingRight(), top.getPaddingBottom());
+            v.setPadding(v.getPaddingLeft(), top == null ? t : v.getPaddingTop(), v.getPaddingRight(), b);
+            return in;
+        });
     }
 
-    private TextView notice(String s, int colour) {
-        TextView t = new TextView(this);
-        t.setText(s);
+    /** The page: black, warmed by a soft gold light from the top-left, a faint gold lotus mandala low on the right. */
+    private android.graphics.drawable.Drawable warmPage() {
+        GradientDrawable light = new GradientDrawable();
+        light.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        light.setColors(new int[] {0x33FFB81C, 0x0FFFB81C, 0x00FFB81C});
+        light.setGradientCenter(0.1f, 0.02f);
+        light.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 1.05f);
+        Ornament.Mandala mandala = new Ornament.Mandala(0x14FFB81C, 0.9f, 0.84f, 0.3f, ui.dp(1.1f), 0);
+        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
+                new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, ui.wash), light, mandala});
+    }
+
+    /** A screen in the dawn over the seven hills: {@code content} in the middle (scrolling if it must). */
+    private View dawnPage(View content) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipChildren(false);
+        scroll.addView(content);
+        insets(scroll, null, 0);
+        Ornament.Dawn dawn = new Ornament.Dawn(this, ui.density);
+        living.add(dawn);
+        dawn.addView(scroll, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        return dawn;
+    }
+
+    /** A column for the middle of a dawn screen. */
+    private LinearLayout centred() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(ui.dp(20), ui.dp(24), ui.dp(20), ui.dp(24));
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+        return box;
+    }
+
+    /** The picture in its flames, "Gowtham" in gold with its ADMIN tag, ఓం నమో వేంకటేశాయ - and {@code sub} under them. */
+    private void brand(LinearLayout box, String sub) {
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ui.dp(96), ui.dp(96));
+        llp.gravity = Gravity.CENTER_HORIZONTAL;
+        llp.topMargin = ui.dp(16);
+        box.addView(emblem(badge(96)), llp);
+        LinearLayout name = nameRow(34);
+        name.setPadding(0, ui.dp(22), 0, 0);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.gravity = Gravity.CENTER_HORIZONTAL;
+        box.addView(name, nlp);
+        TextView om = omLine(14);
+        om.setGravity(Gravity.CENTER);
+        box.addView(om);
+        TextView s = ui.text(sub == null ? "" : sub, 15, ui.text2, false);
+        s.setGravity(Gravity.CENTER);
+        s.setPadding(0, ui.dp(8), 0, ui.dp(sub == null ? 8 : 22));
+        box.addView(s);
+    }
+
+    /** "Gowtham" in big gold letters (a shine runs across now and then), a small gold ADMIN tag after it. */
+    private LinearLayout nameRow(float sp) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = ui.display("Gowtham", sp, ui.accent);
+        title.setShadowLayer(ui.dp(12), 0, 0, 0x66FF9A00);
+        goldLetters(title);
+        titleView = title;
+        r.addView(title);
+        TextView tag = ui.text("ADMIN", 11.5f, ui.accent, true);
+        tag.setLetterSpacing(0.18f);
+        tag.setPadding(ui.dp(9), ui.dp(3), ui.dp(9), ui.dp(3));
+        GradientDrawable tb = ui.round(0x24FFB81C, 10);
+        tb.setStroke(Math.max(1, ui.dp(1)), 0x99FFB81C);
+        tag.setBackground(tb);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = ui.dp(10);
+        tlp.topMargin = ui.dp(4);
+        r.addView(tag, tlp);
+        return r;
+    }
+
+    private TextView omLine(float sp) {
+        TextView om = ui.text("ఓం నమో వేంకటేశాయ", sp, 0xE6FFD25E, true);
+        om.setLetterSpacing(0.04f);
+        om.setShadowLayer(ui.dp(6), 0, 0, 0x99FF9A00);
+        return om;
+    }
+
+    /** The picture in its ring of living flames. */
+    private View emblem(View picture) {
+        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // the emblem says it, once
+        Ornament.Emblem e = new Ornament.Emblem(this, picture, ui.density);
+        e.setContentDescription("Gowtham Admin");
+        living.add(e);
+        return e;
+    }
+
+    /** The round picture (Sri Venkateswara and Padmavati) in a thin gold ring. */
+    private View badge(int sizeDp) {
+        android.widget.ImageView b = new android.widget.ImageView(this);
+        b.setImageResource(R.drawable.gowtham_badge);
+        b.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable ring = ui.gold(sizeDp);
+        ring.setShape(GradientDrawable.OVAL);
+        b.setBackground(ring);
+        int p = Math.max(1, ui.dp(sizeDp >= 60 ? 3 : 2));
+        b.setPadding(p, p, p, p);
+        b.setClipToOutline(true);
+        b.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline o) {
+                o.setOval(0, 0, v.getWidth(), v.getHeight());
+            }
+        });
+        b.setElevation(ui.dp(6));
+        return b;
+    }
+
+    /** Gold letters: pale gold at the top, deep gold below (set again whenever its size changes). */
+    private static void goldLetters(TextView t) {
         t.setTextColor(Color.WHITE);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(10));
-        bg.setColor(colour);
+        t.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
+            if (b - tp != ob - ot) goldShader(t);
+        });
+    }
+
+    private static void goldShader(TextView t) {
+        float top = t.getPaddingTop(), bottom = Math.max(top + 1, t.getHeight() - t.getPaddingBottom());
+        t.getPaint().setShader(new android.graphics.LinearGradient(0, top, 0, bottom,
+                new int[] {0xFFFFF0B0, 0xFFFFC233, 0xFFE08A00}, new float[] {0f, 0.5f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        t.invalidate();
+    }
+
+    /** Now and then a band of light runs across the gold name. */
+    private final Runnable shineLoop = new Runnable() {
+        @Override
+        public void run() {
+            shine();
+            main.postDelayed(this, 8000);
+        }
+    };
+
+    private void shine() {
+        TextView t = titleView;
+        if (t == null || t.getWidth() == 0 || !t.isShown() || !Ornament.moving(this)) return;
+        float w = t.getWidth();
+        android.graphics.LinearGradient g = new android.graphics.LinearGradient(0, 0, w * 0.3f, 0,
+                new int[] {0xFFFFC233, 0xFFFFF8E0, 0xFFFFC233}, new float[] {0f, 0.5f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        t.getPaint().setShader(g);
+        android.animation.ValueAnimator run = android.animation.ValueAnimator.ofFloat(-w * 0.35f, w * 1.05f);
+        run.setDuration(900);
+        run.addUpdateListener(v -> {
+            m.setTranslate((float) v.getAnimatedValue(), 0);
+            g.setLocalMatrix(m);
+            t.invalidate();
+        });
+        run.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator a) {
+                goldShader(t);
+            }
+        });
+        run.start();
+    }
+
+    /** A section's title: a small gold lotus, the title in gold, a gold line fading out after it. */
+    private View sectionTitle(String title) {
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(ui.dp(27), ui.dp(22), ui.dp(24), ui.dp(8));
+        head.addView(new Ornament.Lotus(this), new LinearLayout.LayoutParams(ui.dp(13), ui.dp(13)));
+        TextView t = ui.text(title.toUpperCase(java.util.Locale.ROOT), 12, ui.accent, true);
+        t.setLetterSpacing(0.1f);
+        t.setPadding(ui.dp(7), 0, ui.dp(10), 0);
+        head.addView(t);
+        View rule = new View(this);
+        rule.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0x73FFB81C, 0x00FFB81C}));
+        head.addView(rule, new LinearLayout.LayoutParams(0, Math.max(1, ui.dp(1)), 1));
+        return head;
+    }
+
+    /** A count in the header ("📱 12 phones"). */
+    private TextView count(String s, int fill, int colour) {
+        TextView t = ui.chip(s, fill, colour);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        t.setPadding(ui.dp(11), ui.dp(6), ui.dp(11), ui.dp(6));
+        GradientDrawable bg = ui.round(fill, 18);
+        bg.setStroke(Math.max(1, ui.dp(1)), (colour & 0xFFFFFF) | 0x4D000000);
         t.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, dp(4), 0, dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = ui.dp(8);
         t.setLayoutParams(lp);
         return t;
     }
 
-    private LinearLayout.LayoutParams weight(int left, int right) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        lp.setMargins(dp(left), 0, dp(right), 0);
-        return lp;
-    }
-
-    private TextView title(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(22);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(0xFFC62828);
-        t.setPadding(0, 0, 0, dp(6));
+    /** A warning across the page, in its colour (red, orange). */
+    private TextView notice(String s, int colour) {
+        TextView t = ui.text(s, 14, colour, true);
+        t.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+        GradientDrawable bg = ui.round((colour & 0xFFFFFF) | 0x24000000, 16);
+        bg.setStroke(Math.max(1, ui.dp(1)), (colour & 0xFFFFFF) | 0x66000000);
+        t.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(ui.dp(16), ui.dp(10), ui.dp(16), 0);
+        t.setLayoutParams(lp);
         return t;
     }
 
-    private TextView small(String s, int colour) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextColor(colour);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(10), dp(8), dp(4), dp(8));
-        return t;
+    /** A removed person's card: dark, edged in red. */
+    private android.graphics.drawable.Drawable redEdged() {
+        GradientDrawable edge = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0xB3FF453A, 0x4DFF453A, 0x26FF453A});
+        edge.setCornerRadius(ui.dp(22));
+        int k = Math.max(1, ui.dp(1));
+        GradientDrawable fill = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFF241517, 0xFF171113});
+        fill.setCornerRadius(Math.max(0, ui.dp(22) - k));
+        android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[] {edge, fill});
+        l.setLayerInset(1, k, k, k, k);
+        return l;
     }
 
-    private TextView label(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextColor(0xFF5F6368);
-        t.setPadding(0, dp(4), 0, dp(8));
+    private TextView fieldLabel(String s) {
+        TextView t = ui.text(s, 13, ui.text2, true);
+        t.setPadding(ui.dp(2), 0, 0, ui.dp(6));
         return t;
     }
 
@@ -622,55 +950,59 @@ public class MainActivity extends Activity {
         EditText e = new EditText(this);
         e.setHint(hint);
         e.setInputType(type);
-        e.setTextColor(0xFF22262A);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, dp(6), 0, dp(6));
+        e.setSingleLine(true);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        e.setTextColor(ui.text);
+        e.setHintTextColor(ui.text2);
+        e.setPadding(ui.dp(14), ui.dp(13), ui.dp(14), ui.dp(13));
+        GradientDrawable bg = ui.round(ui.field, 12);
+        bg.setStroke(ui.dp(1), 0x33FFFFFF);
+        e.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = ui.dp(12);
         e.setLayoutParams(lp);
         return e;
     }
 
-    private Button button(String s, int colour) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(12));
-        bg.setColor(colour);
-        b.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, dp(6), 0, dp(6));
-        b.setLayoutParams(lp);
-        return b;
-    }
-
     private View loadingView(String s) {
-        LinearLayout l = column();
-        l.setGravity(Gravity.CENTER);
-        l.addView(label(s));
-        return l;
+        listShown = false;
+        listPage = null;
+        living.clear();
+        LinearLayout box = centred();
+        brand(box, null);
+        android.widget.ProgressBar spin = new android.widget.ProgressBar(this);
+        spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ui.accent));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36));
+        slp.gravity = Gravity.CENTER_HORIZONTAL;
+        box.addView(spin, slp);
+        TextView t = ui.text(s, 15, ui.text2, false);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, ui.dp(12), 0, 0);
+        box.addView(t);
+        return dawnPage(box);
     }
 
     private View errorView(String s) {
         listShown = false;
-        LinearLayout l = column();
-        l.setPadding(dp(24), dp(40), dp(24), dp(24));
-        l.addView(title("Gowtham Admin"));
-        TextView t = label(s);
+        listPage = null;
+        living.clear();
+        LinearLayout box = centred();
+        brand(box, null);
+        LinearLayout card = ui.cardBox();
+        card.setPadding(ui.dp(18), ui.dp(18), ui.dp(18), ui.dp(18));
+        TextView t = ui.text(s, 14.5f, ui.text, false);
         t.setTextIsSelectable(true);
-        l.addView(t);
-        Button again = button("Try again", 0xFF455A64);
+        card.addView(t);
+        TextView again = ui.tonal("↻ Try again");
         again.setOnClickListener(v -> load(true));
-        l.addView(again);
-        Button out = button("Sign in again", 0xFFC62828);
+        TextView out = ui.destructive("Sign in again");
         out.setOnClickListener(v -> signOut());
-        l.addView(out);
-        ScrollView sc = new ScrollView(this);
-        sc.addView(l);
-        return sc;
+        LinearLayout row = ui.buttonRow(again, out);
+        row.setPadding(0, ui.dp(16), 0, 0);
+        card.addView(row);
+        box.addView(card, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return dawnPage(box);
     }
 
     private void toast(String s) {

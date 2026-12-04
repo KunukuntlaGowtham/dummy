@@ -57,13 +57,15 @@ import java.util.Locale;
  * downloads (Excel, contacts .vcf / .csv, settings .json) saved to Downloads with Open / Share;
  * photo and file pickers with the camera; print / PDF pop-ups; WhatsApp and other outside links;
  * a "no internet - retry" screen; sign-in kept (localStorage); Back asks before leaving; a
- * keep-awake switch for the CONTROL tab.
+ * keep-awake switch for the CONTROL tab. Its bar is black and gold, as the rest of the app.
  */
 public class RegistryActivity extends Activity {
 
     static final String SITE = "https://kunukuntlagowtham.github.io/formfiller/";
     private static final String HOST = "kunukuntlagowtham.github.io";
     private static final int REQ_FILE = 41, REQ_STORAGE = 42;
+    /** Black and saffron gold, as the rest of the app. */
+    private static final int BLACK = 0xFF0B0B0E, GOLD = 0xFFFFB81C;
 
     private WebView web;
     private ProgressBar bar;
@@ -87,15 +89,16 @@ public class RegistryActivity extends Activity {
         super.onCreate(saved);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.WHITE);
+        root.setBackgroundColor(BLACK);
 
         LinearLayout tools = new LinearLayout(this);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setBackgroundColor(0xFF0F0F0F);
+        tools.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFF15141A, BLACK}));
         tools.setPadding(dp(12), dp(6), dp(6), dp(6));
         TextView title = new TextView(this);
         title.setText("🧾 Registry");
-        title.setTextColor(0xFFFFE500);
+        title.setTextColor(GOLD);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextSize(16);
         tools.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -120,8 +123,15 @@ public class RegistryActivity extends Activity {
         tools.addView(close);
         root.addView(tools);
 
+        // A thin gold line under the bar; the page's loading shows on it in gold.
+        View rule = new View(this);
+        rule.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0x00FFB81C, 0x99FFB81C, 0x00FFB81C}));
+        root.addView(rule, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF1F1F26));
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)));
 
         FrameLayout content = new FrameLayout(this);
@@ -132,6 +142,26 @@ public class RegistryActivity extends Activity {
         errorView.setVisibility(View.GONE);
         content.addView(errorView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // Under the status bar and above the keyboard / navigation bar on every phone (Android 15
+        // draws the app under the bars itself): the bar's black runs up under the status bar.
+        int pad = dp(6);
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            int t, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets s = in.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                android.graphics.Insets k = in.getInsets(android.view.WindowInsets.Type.ime());
+                t = s.top;
+                b = Math.max(s.bottom, k.bottom);
+            } else {
+                t = in.getSystemWindowInsetTop();
+                b = in.getSystemWindowInsetBottom();
+            }
+            tools.setPadding(tools.getPaddingLeft(), pad + t, tools.getPaddingRight(), pad);
+            v.setPadding(0, 0, 0, b);
+            // Used up here: the page inside doesn't make room for the keyboard a second time.
+            return Build.VERSION.SDK_INT >= 30 ? android.view.WindowInsets.CONSUMED : in.consumeSystemWindowInsets();
+        });
         setContentView(root);
 
         mobileCss = readAsset("registry-mobile.css");
@@ -201,7 +231,7 @@ public class RegistryActivity extends Activity {
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         awakeButton.setText(on ? "☀ Awake" : "☾ Sleep ok");
-        awakeButton.setTextColor(on ? 0xFFFFE500 : 0xFFA5A5A5);
+        awakeButton.setTextColor(on ? GOLD : 0xFF9C9CA6);
     }
 
     // ---- the phone layout ----
@@ -409,11 +439,11 @@ public class RegistryActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         LinearLayout tools = new LinearLayout(this);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setBackgroundColor(0xFF0F0F0F);
+        tools.setBackgroundColor(BLACK);
         tools.setPadding(dp(12), dp(6), dp(6), dp(6));
         TextView t = new TextView(this);
         t.setText("Print / PDF");
-        t.setTextColor(0xFFFFE500);
+        t.setTextColor(GOLD);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         tools.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView print = tool("🖨 Print / Save PDF");
@@ -674,17 +704,34 @@ public class RegistryActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(0xFFF7F4EF);
+        box.setBackgroundColor(BLACK);
         box.setPadding(dp(32), dp(32), dp(32), dp(32));
+        TextView head = new TextView(this);
+        head.setText("📡 No internet");
+        head.setTextColor(GOLD);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setTextSize(22);
+        head.setGravity(Gravity.CENTER);
+        box.addView(head);
         TextView t = new TextView(this);
-        t.setText("📡 No internet\n\nSevak Registry needs the internet - it works on your live records.");
-        t.setTextColor(0xFF0F0F0F);
-        t.setTextSize(16);
+        t.setText("Sevak Registry needs the internet - it works on your live records.");
+        t.setTextColor(0xFF9C9CA6);
+        t.setTextSize(15);
         t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(10), 0, 0);
         box.addView(t);
-        Button retry = new Button(this);
-        retry.setText("Retry");
-        retry.setAllCaps(false);
+        TextView retry = new TextView(this);
+        retry.setText("↻ Retry");
+        retry.setTextColor(0xFF17130A);
+        retry.setTypeface(Typeface.DEFAULT_BOLD);
+        retry.setTextSize(16);
+        retry.setGravity(Gravity.CENTER);
+        retry.setPadding(dp(18), dp(14), dp(18), dp(14));
+        android.graphics.drawable.GradientDrawable gold = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFFFFD25E, GOLD, 0xFFF59E00});
+        gold.setCornerRadius(dp(28));
+        retry.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33FFFFFF), gold, null));
         retry.setOnClickListener(v -> {
             hideError();
             web.loadUrl(SITE);
