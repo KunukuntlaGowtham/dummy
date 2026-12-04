@@ -269,7 +269,7 @@ final class IntroScene extends View {
         // A flock of birds flying up across the waking sky, wings beating - dark against the rising sun.
         float fly = (t - BIRDS_FROM) / (BIRDS_TO - BIRDS_FROM);
         if (fly > 0 && fly < 1) {
-            float lx = -0.12f * w + fly * 1.3f * w, ly = h * (0.50f - 0.30f * fly - 0.06f * fly * fly) + (float) Math.sin(fly * 9) * 3 * d;
+            float lx = -0.12f * w + fly * 1.3f * w, ly = h * (0.62f - 0.20f * fly - 0.25f * fly * fly) + (float) Math.sin(fly * 9) * 3 * d;
             float fade = Math.min(1f, Math.min(fly / 0.06f, (1 - fly) / 0.06f));
             wing.setAlpha(Math.round(240 * fade));
             for (float[] b : birds) {
