@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT));
         }
         SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
-        LinearLayout tabs = bottomTabs(new String[] {"✓", "☰", "⚙", "?"}, new String[] {"Ready", "Report", "Settings", "Help"},
+        View tabs = bottomTabs(new String[] {"Ready", "Report", "Settings", "Help"},
                 sp.getInt("open_tab", 0), k -> {
                     sp.edit().putInt("open_tab", k).apply();
                     for (int i = 0; i < panes.length; i++) panes[i].setVisibility(i == k ? View.VISIBLE : View.GONE);
@@ -296,8 +296,8 @@ public class MainActivity extends Activity {
         status.setBackground(sb);
         String text = lastReport();
         reportHead.setText(reportTitle(text));
-        report.setText(text.isEmpty() ? "No report yet.\n\nRun 🔍 Scan, ☑ Tick, ⚡ or ▶ Go on the TTD app - its report comes here."
-                : reportBody(text));
+        report.setText(styled(text.isEmpty() ? "No report yet.\n\nRun 🔍 Scan, ☑ Tick, ⚡ or ▶ Go on the TTD app - its report comes here."
+                : reportBody(text)));
         // ✅ Ready looked at again (you may have just fixed something in Settings), then every 3 s.
         renderReady(false);
         tick.removeCallbacks(readyLoop);
@@ -457,30 +457,50 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The tabs as a floating dark pill bar at the bottom: each an icon over its name, the open
-     * one a gold pill. {@code pick} gets the tab tapped.
+     * The tabs as a floating dark pill bar at the bottom: each a line icon over its name; the
+     * open one sits on a gold pill that glides across to the tab tapped (a light tick under the
+     * finger). {@code pick} gets the tab tapped.
      */
-    private LinearLayout bottomTabs(String[] icons, String[] names, int chosen, java.util.function.IntConsumer pick) {
-        LinearLayout bar = new LinearLayout(this);
+    private View bottomTabs(String[] names, int chosen, java.util.function.IntConsumer pick) {
+        tabViews.clear();
+        int[] at = {Math.max(0, Math.min(names.length - 1, chosen))};
+        boolean[] gliding = {false};
+        // The gold pill under the open tab (its shadow gold, where the phone can colour shadows).
+        View pill = new View(this);
+        pill.setBackground(ui.gold(24));
+        pill.setElevation(ui.dp(6));
+        if (Build.VERSION.SDK_INT >= 28) {
+            pill.setOutlineSpotShadowColor(0xFFFFB81C);
+            pill.setOutlineAmbientShadowColor(0xFFFFB81C);
+        }
+        LinearLayout items = new LinearLayout(this);
+        items.setTranslationZ(ui.dp(8)); // drawn over the pill
+        // The pill is laid out under the first tab, as big as a tab, and moved across to the open one.
+        android.widget.FrameLayout bar = new android.widget.FrameLayout(this) {
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                if (items.getChildCount() == 0) return;
+                View first = items.getChildAt(0);
+                int x = items.getLeft() + first.getLeft(), y = items.getTop() + first.getTop();
+                pill.layout(x, y, x + first.getWidth(), y + first.getHeight());
+                if (!gliding[0]) pill.setTranslationX(items.getChildAt(at[0]).getLeft() - first.getLeft());
+            }
+        };
         bar.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
         bar.setBackground(ui.edged(0xFF1A191F, 0xFF121216, 30));
         bar.setElevation(ui.dp(10));
-        tabViews.clear();
-        List<TextView[]> parts = new ArrayList<>();
-        int[] at = {Math.max(0, Math.min(names.length - 1, chosen))};
+        bar.addView(pill, new android.widget.FrameLayout.LayoutParams(0, 0));
+        bar.addView(items, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        int[] kinds = {Ornament.TabIcon.READY, Ornament.TabIcon.REPORT, Ornament.TabIcon.SETTINGS, Ornament.TabIcon.HELP};
+        List<Ornament.TabIcon> icons = new ArrayList<>();
+        List<TextView> labels = new ArrayList<>();
         Runnable paint = () -> {
-            for (int i = 0; i < parts.size(); i++) {
+            for (int i = 0; i < icons.size(); i++) {
                 boolean on = i == at[0];
-                TextView[] p = parts.get(i);
-                p[0].setTextColor(on ? ui.onGold : ui.text2);
-                p[1].setTextColor(on ? ui.onGold : ui.text2);
-                tabViews.get(i).setBackground(on ? ui.gold(24) : null);
-                // The open tab glows gold (its shadow is gold, where the phone can colour shadows).
-                tabViews.get(i).setElevation(on ? ui.dp(8) : 0);
-                if (Build.VERSION.SDK_INT >= 28) {
-                    tabViews.get(i).setOutlineSpotShadowColor(0xFFFFB81C);
-                    tabViews.get(i).setOutlineAmbientShadowColor(0xFFFFB81C);
-                }
+                icons.get(i).setColour(on ? ui.onGold : ui.text2);
+                labels.get(i).setTextColor(on ? ui.onGold : ui.text2);
                 tabViews.get(i).setContentDescription(names[i] + (on ? ", open" : ""));
             }
         };
@@ -489,27 +509,35 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(ui.dp(4), ui.dp(7), ui.dp(4), ui.dp(7));
-            TextView icon = ui.text(icons[i], 17, ui.text2, true);
-            icon.setGravity(Gravity.CENTER);
-            icon.setLineSpacing(0, 1f);
+            item.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(7));
+            Ornament.TabIcon icon = new Ornament.TabIcon(this, kinds[Math.min(i, kinds.length - 1)]);
+            item.addView(icon, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
             TextView name = ui.text(names[i], 11.5f, ui.text2, true);
             name.setGravity(Gravity.CENTER);
             name.setSingleLine(true);
             name.setLineSpacing(0, 1f);
-            item.addView(icon);
+            name.setPadding(0, ui.dp(3), 0, 0);
             item.addView(name);
             item.setOnClickListener(v -> {
+                boolean moved = at[0] != k;
                 at[0] = k;
                 paint.run();
+                if (moved) {
+                    Ui.tick(v);
+                    gliding[0] = true;
+                    pill.animate().translationX(v.getLeft() - items.getChildAt(0).getLeft()).setDuration(360)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f))
+                            .withEndAction(() -> gliding[0] = false).start();
+                }
                 pick.accept(k);
             });
             ui.pressScale(item);
-            parts.add(new TextView[] {icon, name});
+            icons.add(icon);
+            labels.add(name);
             tabViews.add(item);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             if (i > 0) lp.leftMargin = ui.dp(4);
-            bar.addView(item, lp);
+            items.addView(item, lp);
         }
         paint.run();
         return bar;
@@ -521,9 +549,17 @@ public class MainActivity extends Activity {
         readyBox = new LinearLayout(this);
         readyBox.setOrientation(LinearLayout.VERTICAL);
         readyBox.setPadding(0, ui.dp(4), 0, ui.dp(32));
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = scroller();
         scroll.addView(readyBox);
         return scroll;
+    }
+
+    /** A scrolling page whose content fades softly away at its top and bottom edges. */
+    private ScrollView scroller() {
+        ScrollView s = new ScrollView(this);
+        s.setVerticalFadingEdgeEnabled(true);
+        s.setFadingEdgeLength(ui.dp(26));
+        return s;
     }
 
     /** What ✅ Ready's buttons need from this screen. */
@@ -611,21 +647,41 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The big card at the top, raised on a deeper layer: gold when the phone is ready to book,
-     * white (with a red ✗ or an orange !) when something is to fix - its round dark button
-     * checks again.
+     * The big card at the top, raised on a deeper layer: gold when the phone is ready to book;
+     * kumkum red in a gold rim when something is to fix; dark in an orange rim when there are only
+     * things to check. Its ↻ button checks again; the ring round it fills with how much is good,
+     * sweeping round each time the card is drawn afresh.
      */
     private View readySummary(int bad, int warn, int good) {
         boolean ready = bad == 0 && warn == 0;
-        int ink = ready ? ui.onGold : ui.onPaper;
-        int soft = ready ? 0xB317130A : 0x99141418;
+        int ink, soft, lines, under;
+        android.graphics.drawable.Drawable face;
+        if (ready) {
+            ink = ui.onGold;
+            soft = 0xB317130A;
+            lines = 0x3D7A4200;
+            face = ui.gold(30);
+            under = ui.goldUnder;
+        } else if (bad > 0) {
+            ink = 0xFFFFF4E6;
+            soft = 0xBFFFE3C4;
+            lines = 0x33FFD25E;
+            face = ui.edged(0xFFB3241F, 0xFF6E0C0C, 30);
+            under = 0xFF3A0606;
+        } else {
+            ink = 0xFFFFB347;
+            soft = 0xA6FFE3C4;
+            lines = 0x24FFB81C;
+            face = ui.edged(0xFF2C2218, 0xFF17120C, 30, 0xE6FF9F0A);
+            under = 0xFF0B0907;
+        }
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(ui.dp(22), ui.dp(20), ui.dp(18), ui.dp(20 + 12));
+        card.setPadding(ui.dp(22), ui.dp(20), ui.dp(16), ui.dp(20 + 12));
         // A lotus mandala pressed into it on the right, in fine lines; now and then a shine runs across.
-        readyGlow = new Ornament.Mandala(ready ? 0x3D7A4200 : 0x1A000000, 0.84f, 0.5f, 0.42f, ui.dp(1.2f), ui.dp(30));
+        readyGlow = new Ornament.Mandala(lines, 0.84f, 0.5f, 0.42f, ui.dp(1.2f), ui.dp(30));
         android.graphics.drawable.LayerDrawable slab = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
-                ui.slab(ready ? ui.gold(30) : ui.round(ui.paper, 30), ready ? ui.goldUnder : ui.paperUnder, 30, 12), readyGlow});
+                ui.slab(face, under, 30, 12), readyGlow});
         slab.setLayerInset(1, 0, 0, 0, ui.dp(12));
         card.setBackground(slab);
 
@@ -642,13 +698,14 @@ public class MainActivity extends Activity {
         readyTime = ui.text("", 13.5f, soft, false);
         words.addView(readyTime);
         top.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        // Check again: a round dark button (as on the reference's gold card).
-        TextView again = ui.text("↻", 22, Color.WHITE, true);
+        // Check again: a round button (dark on the gold card, gold on the others) in its ring.
+        android.widget.FrameLayout dial = new android.widget.FrameLayout(this);
+        Ornament.Ring ring = new Ornament.Ring(this, ui.dp(3.5f), ready ? 0x2617130A : 0x29FFFFFF,
+                ready ? 0xD917130A : ui.goldLight);
+        dial.addView(ring, new android.widget.FrameLayout.LayoutParams(ui.dp(68), ui.dp(68), Gravity.CENTER));
+        TextView again = ui.text("↻", 22, ready ? Color.WHITE : ui.onGold, true);
         again.setGravity(Gravity.CENTER);
-        GradientDrawable ab = new GradientDrawable();
-        ab.setShape(GradientDrawable.OVAL);
-        ab.setColor(0xFF141418);
-        again.setBackground(ui.pressable(ab, 28));
+        again.setBackground(ui.pressable(ready ? ui.oval(0xFF141418) : ui.goldOval(), 28));
         again.setElevation(ui.dp(4));
         ui.pressScale(again);
         again.setContentDescription("Check again");
@@ -657,15 +714,25 @@ public class MainActivity extends Activity {
             renderReady(true);
             Toast.makeText(this, "Checked again", Toast.LENGTH_SHORT).show();
         });
-        top.addView(again, new LinearLayout.LayoutParams(ui.dp(54), ui.dp(54)));
+        dial.addView(again, new android.widget.FrameLayout.LayoutParams(ui.dp(52), ui.dp(52), Gravity.CENTER));
+        top.addView(dial, new LinearLayout.LayoutParams(ui.dp(68), ui.dp(68)));
+        int all = good + warn + bad;
+        ring.setPart(all == 0 ? 0 : good / (float) all, true);
         card.addView(top);
 
         // How it stands: a mark for each kind of line.
         LinearLayout counts = new LinearLayout(this);
         counts.setPadding(0, ui.dp(14), 0, 0);
-        counts.addView(readyCount("✓ " + good + " good", ready ? 0x2617130A : 0x1432D74B, ready ? ink : 0xFF1E7B34));
-        if (warn > 0) counts.addView(readyCount("! " + warn + " to check", 0x1FFF9F0A, 0xFFB35C00));
-        if (bad > 0) counts.addView(readyCount("✗ " + bad + " to fix", 0x1FFF453A, 0xFFC4170F));
+        if (ready) {
+            counts.addView(readyCount("✓ " + good + " good", 0x2617130A, ink));
+        } else if (bad > 0) {
+            counts.addView(readyCount("✓ " + good + " good", 0x29FFFFFF, ink));
+            if (warn > 0) counts.addView(readyCount("! " + warn + " to check", 0x33000000, 0xFFFFC46B));
+            counts.addView(readyCount("✗ " + bad + " to fix", 0x4D000000, Color.WHITE));
+        } else {
+            counts.addView(readyCount("✓ " + good + " good", 0x1FFFB81C, ui.accent));
+            counts.addView(readyCount("! " + warn + " to check", 0x29FF9F0A, 0xFFFFB347));
+        }
         card.addView(counts);
 
         LinearLayout wrap = new LinearLayout(this);
@@ -695,18 +762,25 @@ public class MainActivity extends Activity {
         readyBox.addView(ui.group(title + (level == ReadyCheck.OK ? " · " + rows.size() : ""), rows.toArray(new View[0])));
     }
 
-    /** A line: its icon on the colour of how it stands, what it is, and its fix button (or ✓ / ! / ✗). */
+    /**
+     * A line: its icon on the colour of how it stands (gold good, orange to check, red to fix),
+     * what it is, and its fix button - or a round mark: ✓ on gold, ! on orange, ✗ on red.
+     */
     private View readyRow(ReadyCheck.Item i) {
         int colour = i.level == ReadyCheck.BAD ? ui.red : i.level == ReadyCheck.WARN ? ui.orange
-                : i.level == ReadyCheck.OK ? ui.green : 0xFF8E8E96;
+                : i.level == ReadyCheck.OK ? ui.accent : 0xFF8E8E96;
         View end = null;
         if (i.fix != null) {
             TextView b = i.level == ReadyCheck.BAD ? ui.goldPill(i.fixLabel) : ui.tonal(i.fixLabel);
             b.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8));
             b.setOnClickListener(v -> i.fix.run());
             end = b;
-        } else if (i.level != ReadyCheck.INFO) {
-            end = ui.text(i.level == ReadyCheck.BAD ? "✗" : i.level == ReadyCheck.WARN ? "!" : "✓", 17, colour, true);
+        } else if (i.level == ReadyCheck.BAD) {
+            end = ui.mark("✗", ui.oval(ui.red), Color.WHITE);
+        } else if (i.level == ReadyCheck.WARN) {
+            end = ui.mark("!", ui.oval(ui.orange), 0xFF1A1206);
+        } else if (i.level == ReadyCheck.OK) {
+            end = ui.mark("✓", ui.goldOval(), ui.onGold);
         }
         LinearLayout r = ui.row(i.icon, colour, i.title, i.detail, end, null);
         r.getChildAt(0).setBackground(ui.iconDisc(colour)); // the icon's disc in how it stands
@@ -758,14 +832,51 @@ public class MainActivity extends Activity {
         report.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(24));
         HorizontalScrollView wide = new HorizontalScrollView(this);
         wide.setHorizontalScrollBarEnabled(false);
+        wide.setHorizontalFadingEdgeEnabled(true);
+        wide.setFadingEdgeLength(ui.dp(20));
         wide.addView(report);
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = scroller();
         scroll.addView(wide);
         card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
         lp.topMargin = ui.dp(14);
         tab.addView(card, lp);
         return tab;
+    }
+
+    /**
+     * The report as shown (its text unchanged): what came of it bold and larger, headings gold,
+     * a step's time dimmed, ✓ green, ✗ red, ⚠ orange.
+     */
+    private CharSequence styled(String body) {
+        android.text.SpannableString out = new android.text.SpannableString(body);
+        int flags = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+        for (int[] m : ReportText.marks(body)) {
+            switch (m[2]) {
+                case ReportText.LEAD:
+                    out.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), m[0], m[1], flags);
+                    out.setSpan(new android.text.style.RelativeSizeSpan(1.12f), m[0], m[1], flags);
+                    out.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFF4DC), m[0], m[1], flags);
+                    break;
+                case ReportText.HEADING:
+                    out.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), m[0], m[1], flags);
+                    out.setSpan(new android.text.style.ForegroundColorSpan(ui.goldLight), m[0], m[1], flags);
+                    break;
+                case ReportText.TIME:
+                    out.setSpan(new android.text.style.ForegroundColorSpan(0xFF9A8F70), m[0], m[1], flags);
+                    break;
+                case ReportText.GOOD:
+                    out.setSpan(new android.text.style.ForegroundColorSpan(ui.green), m[0], m[1], flags);
+                    break;
+                case ReportText.BAD:
+                    out.setSpan(new android.text.style.ForegroundColorSpan(ui.red), m[0], m[1], flags);
+                    break;
+                default:
+                    out.setSpan(new android.text.style.ForegroundColorSpan(ui.orange), m[0], m[1], flags);
+                    break;
+            }
+        }
+        return out;
     }
 
     /** The report without its first line (that is the card's title); Share / Copy / Save still give all of it. */
@@ -923,7 +1034,7 @@ public class MainActivity extends Activity {
         s.addView(ui.group("📱 Phone setup", phoneSetup()));
         s.addView(ui.group("⬆ Updates", updates()));
         s.addView(ui.group("👤 Account", account()));
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = scroller();
         scroll.addView(s);
         return scroll;
     }
@@ -972,6 +1083,7 @@ public class MainActivity extends Activity {
             tile.setOnClickListener(v -> {
                 sp.edit().putBoolean(key, !sp.getBoolean(key, InspectorService.shownDefault(key.substring(5)))).apply();
                 paint.run();
+                Ui.tick(v);
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             lp.setMargins(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
@@ -1017,6 +1129,7 @@ public class MainActivity extends Activity {
         tile.setOnClickListener(v -> {
             sp.edit().putBoolean("show_fast", !sp.getBoolean("show_fast", true)).apply();
             paint.run();
+            Ui.tick(v);
         });
         ui.pressScale(tile);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1280,7 +1393,7 @@ public class MainActivity extends Activity {
     private static final int PAGE1 = 0xFF1565C0, PAGE2 = 0xFF00897B, PAGE3 = 0xFF6A2C91, PAGE4 = 0xFFC62828;
 
     private View helpTab() {
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = scroller();
         scroll.addView(helpGuide());
         return scroll;
     }
@@ -1471,11 +1584,18 @@ public class MainActivity extends Activity {
         return flowArrow(null);
     }
 
-    /** ↓ between two steps, with what takes it there ("Back"). */
+    /** A gold link down between two steps, with what takes it there ("you go Back to page 1"). */
     private View flowArrow(String how) {
-        TextView a = ui.text(how == null ? "↓" : "↓  " + how, 15, ui.text2, true);
-        a.setPadding(ui.dp(22), ui.dp(2), 0, 0);
-        return a;
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.addView(new Ornament.FlowLink(this, ui.density), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(how == null ? 24 : 28)));
+        if (how != null) {
+            TextView t = ui.text(how, 13.5f, 0xD9FFD25E, true);
+            t.setPadding(0, 0, ui.dp(8), 0);
+            r.addView(t);
+        }
+        r.setContentDescription(how == null ? "then" : "then, " + how);
+        return r;
     }
 
     /** "1  Turn it on ..." - a numbered step. */
