@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       app:
-        description: "Which pictures: gowtham (to the ui-preview pre-release), intro (Gowtham's intro, into this run's log) or admin (into this run's log)"
+        description: "Which pictures: gowtham (to the ui-preview pre-release), intro or screens (Gowtham's intro, or its screens, into this run's log) or admin (into this run's log)"
         default: gowtham
 
 permissions:
@@ -55,7 +55,11 @@ jobs:
         if: ${{ inputs.app != 'admin' }}
         run: |
           chmod +x gradlew
-          if [ "${{ inputs.app }}" = "intro" ]; then which='*PreviewShots.intro'; else which='*PreviewShots*'; fi
+          case "${{ inputs.app }}" in
+            intro) which='*PreviewShots.intro' ;;
+            screens) which='*PreviewShots.screens' ;;
+            *) which='*PreviewShots*' ;;
+          esac
           ./gradlew --no-daemon :inspector:testDebugUnitTest --tests "$which"
           mkdir -p shots && cd shots && for f in *.png; do mv "$f" "r${{ github.run_number }}-$f"; done; ls -l | tail -5
 
@@ -73,8 +77,8 @@ jobs:
           files: shots/*.png
           overwrite_files: true
 
-      - name: The intro's frames, in this log
-        if: ${{ inputs.app == 'intro' }}
+      - name: The intro's frames (or the screens), in this log
+        if: ${{ inputs.app == 'intro' || inputs.app == 'screens' }}
         run: |
           cd shots
           for f in *.jpg; do

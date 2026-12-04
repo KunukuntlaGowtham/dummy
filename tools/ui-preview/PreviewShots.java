@@ -105,6 +105,13 @@ public class PreviewShots {
         return ac.get();
     }
 
+    /** Opened, and its first moments played out (the lines coming in, the ring sweeping round). */
+    static Activity openSettled() {
+        Activity a = open();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1800));
+        return a;
+    }
+
     static final String SAMPLE = "⚡ FAST TICK\n⚡ All ticked - 12 of 12 in 2.4 s\nAlready ticked: 0 · ticked now: 12\n\n"
             + "STEPS\n 0.000 s  ⚡ Fast tick: every empty box, one after another\n 0.180 s  row 1: ticked ✓ by a click (180 ms)\n"
             + " 0.350 s  row 2: ticked ✓ by a click (170 ms)\n 0.540 s  row 3: ticked ✓ by a click (190 ms)\n"
@@ -173,7 +180,7 @@ public class PreviewShots {
         SharedPreferences ui = app.getSharedPreferences("settings", 0);
         ui.edit().putBoolean("show_intro", false).commit();
         app.getSharedPreferences("auth", 0).edit().clear().commit();
-        screen(open().getWindow().getDecorView(), "a0-signin");
+        screen(openSettled().getWindow().getDecorView(), "a0-signin");
 
         signedIn(app);
         try (FileOutputStream o = app.openFileOutput(InspectorService.REPORT_FILE, 0)) {
@@ -181,13 +188,16 @@ public class PreviewShots {
         }
         ui.edit().putInt("open_tab", 0).putBoolean("show_intro", false).commit();
         phone(app, false);
-        screen(open().getWindow().getDecorView(), "r1-ready-problems");
+        screen(openSettled().getWindow().getDecorView(), "r1-ready-problems");
         phone(app, true);
-        screen(open().getWindow().getDecorView(), "r2-ready-fine");
+        ui.edit().putString("book_date", "1/11/2026").commit(); // only one thing to check: the date has passed
+        screen(openSettled().getWindow().getDecorView(), "r3-ready-check");
+        phone(app, true);
+        screen(openSettled().getWindow().getDecorView(), "r2-ready-fine");
         String[] names = {"a1-report", "a2-settings", "a3-help"};
         for (int tab = 1; tab < 4; tab++) {
             ui.edit().putInt("open_tab", tab).commit();
-            screen(open().getWindow().getDecorView(), names[tab - 1]);
+            screen(openSettled().getWindow().getDecorView(), names[tab - 1]);
         }
     }
 
