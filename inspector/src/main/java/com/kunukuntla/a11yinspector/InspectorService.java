@@ -713,7 +713,7 @@ public class InspectorService extends AccessibilityService {
 
     // ---- Go then Tick (part of 🤖 Auto) ----------------------------------------------------
 
-    /** With 🤖 Auto on, Go and Tick are linked: past the slot page, Tick starts 1 s later by itself. */
+    /** With 🤖 Auto on, Go and Tick are linked: past the slot page, Tick (or ⚡ Fast: its switch) starts 1 s later by itself. */
     private boolean linkOn() {
         return AutoFlow.enabled(this);
     }
@@ -914,6 +914,32 @@ public class InspectorService extends AccessibilityService {
     }
 
     /**
+     * ⚡ ticks page 3 by itself now (🤖 Auto, ▶ Go / 📅 Book past page 2): its switch checked - not
+     * in 🧪 test mode (Tick's test trip never presses Confirm; ⚡'s finish would), not when the
+     * admin turned ⚡ off. Else ☑ Tick, as it always did.
+     */
+    private boolean fastTicksPage3() {
+        return fastByItself(getSharedPreferences("settings", MODE_PRIVATE)) && !testMode() && !adminBlocks("fast");
+    }
+
+    /** What ticks page 3 by itself, said: "⚡ Fast", or "Tick" - and why not ⚡ when its switch is on. */
+    private String page3Says() {
+        if (fastTicksPage3()) return "⚡ Fast";
+        if (!fastByItself(getSharedPreferences("settings", MODE_PRIVATE))) return "Tick";
+        return testMode() ? "Tick (🧪 test mode: not ⚡ - a test never books)" : "Tick (⚡ turned off by the admin)";
+    }
+
+    /**
+     * Page 3 by itself, ⚡'s switch on: ⚡ Fast starts (it says so itself) with all its automation -
+     * once the rows are all drawn, if still {@code wanted} then, nothing you started meanwhile and
+     * the switch still on. False: Tick starts, as before.
+     */
+    private boolean fastOnPage3(java.util.function.BooleanSupplier wanted) {
+        return fastTicksPage3() && FastTick.autoStart(this, false, () -> wanted.getAsBoolean() && !othersRunning()
+                && fastByItself(getSharedPreferences("settings", MODE_PRIVATE)));
+    }
+
+    /**
      * 700 ms after page 3 came (Auto on): still page 3 and nothing running - ⚡ Fast starts when
      * "Start ⚡ Fast by itself on page 3" is checked (⚙ Settings), else the automatic Tick.
      */
@@ -935,12 +961,12 @@ public class InspectorService extends AccessibilityService {
             autoTickDone = false; // not page 3 after all: looked at again when it is
             return;
         }
-        // ⚡ Fast by itself (it says so itself) - once the rows are all drawn, if 🤖 Auto is still on
-        // and you haven't started something meanwhile. Not in 🧪 test mode (Tick's test trip never
-        // presses Confirm; ⚡'s finish would), nor when the admin turned ⚡ off: then Tick.
-        if (fast && !testMode() && !adminBlocks("fast") && FastTick.autoStart(this, false,
-                () -> AutoFlow.enabled(this) && !adminBlocks("auto") && !othersRunning()
-                        && fastByItself(getSharedPreferences("settings", MODE_PRIVATE)))) return;
+        // ⚡ Fast by itself (its switch on), if 🤖 Auto is still on once the rows are all drawn.
+        if (fastOnPage3(() -> AutoFlow.enabled(this) && !adminBlocks("auto"))) return;
+        if (fast && !fastTicksPage3()) { // why Tick, not ⚡ (test mode, the admin)
+            Toast.makeText(this, "🤖 Page 3: " + page3Says(), Toast.LENGTH_SHORT).show();
+            FastTick.autoSay("🤖 Auto on page 3: " + page3Says());
+        }
         if (adminBlocks("tick")) return;
         Toast.makeText(this, "🤖 Auto: page 3 - ticking started", Toast.LENGTH_SHORT).show();
         tickTap(true);
@@ -1059,15 +1085,23 @@ public class InspectorService extends AccessibilityService {
                 && getSharedPreferences("settings", MODE_PRIVATE).getBoolean("page1_lock_" + pkg, false);
     }
 
-    /** Go got past the slot page: Tick starts 1 s from now (tap Go in the gap to cancel it). */
+    /**
+     * Go got past the slot page: Tick starts 1 s from now - ⚡ Fast when its switch is on (⚙
+     * Settings) - tap Go in the gap to cancel it.
+     */
     private void tickAfterGo() {
         cancelLinkedTick();
-        Toast.makeText(this, "Go done - Tick starts in 1 s", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Go done - " + page3Says() + " starts in 1 s", Toast.LENGTH_SHORT).show();
         goButton.setText("⏱\nCancel");
         pendingTick = () -> {
             pendingTick = null;
             goButton.setText(goLabel());
-            if (!linkOn() || ticker.isRunning() || clearer.isRunning() || booker.isRunning() || adminBlocks("tick")) return;
+            if (!linkOn() || ticker.isRunning() || clearer.isRunning() || booker.isRunning() || FastTick.busy()) return;
+            if (fastOnPage3(this::linkOn)) return; // it reads the page itself: never starts on page 2
+            if (fastByItself(getSharedPreferences("settings", MODE_PRIVATE)) && !fastTicksPage3()) {
+                FastTick.autoSay("▶ Go past page 2: " + page3Says());
+            }
+            if (adminBlocks("tick")) return;
             if (stillPage2()) return;
             tickButton.setText("■\nStop");
             ticker.start();
@@ -1088,9 +1122,11 @@ public class InspectorService extends AccessibilityService {
         return true;
     }
 
-    /** Go started on page 3 (Auto on): Tick starts now, no 1 s gap. */
+    /** Go started on page 3 (Auto on): Tick starts now, no 1 s gap - ⚡ Fast when its switch is on (⚙ Settings). */
     private void tickNow() {
-        if (!linkOn() || ticker.isRunning() || clearer.isRunning() || booker.isRunning() || adminBlocks("tick")) return;
+        if (!linkOn() || ticker.isRunning() || clearer.isRunning() || booker.isRunning() || FastTick.busy()) return;
+        if (fastOnPage3(this::linkOn)) return;
+        if (adminBlocks("tick")) return;
         Toast.makeText(this, "Go: already on page 3 - Tick now", Toast.LENGTH_SHORT).show();
         tickButton.setText("■\nStop");
         ticker.start();

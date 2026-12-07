@@ -238,6 +238,7 @@ final class FastTick {
             starting = null;
             if (active != null) active.setText(idle(active));
             Toast.makeText(service, "⚡ Not started", Toast.LENGTH_SHORT).show();
+            if (autoSaid.contains("waiting for its rows")) autoSay("not started: ⚡ tapped while it waited for the rows");
             return;
         }
         if (shown.isRunning()) {
@@ -285,11 +286,22 @@ final class FastTick {
      * buttons not up yet): then ☑ Tick starts, as before.
      */
     static boolean autoStart(AccessibilityService service, boolean burst, java.util.function.BooleanSupplier wanted) {
-        if (shown == null || shown.service != service) return false;
+        if (shown == null || shown.service != service) {
+            autoSay("not started: ⚡'s buttons not up yet - Tick instead");
+            return false;
+        }
         if (busy()) return true; // ticking already (or about to)
-        if (!Auth.signedIn(service) || License.stopped(service) || License.buttonOff(service, "fast")) return false;
+        if (!Auth.signedIn(service) || License.stopped(service) || License.buttonOff(service, "fast")) {
+            autoSay("not started: signed out, the phone stopped or ⚡ turned off by the admin - Tick instead");
+            return false;
+        }
         TextView b = burst && allButton != null ? allButton : button;
-        if (b == null) return false;
+        if (b == null) {
+            autoSay("not started: no ⚡ button - Tick instead");
+            return false;
+        }
+        autoSay("page 3: waiting for its rows to be all drawn");
+        autoFrom = SystemClock.uptimeMillis();
         TextView was = active;
         active = b;
         lastCount = "";
@@ -299,17 +311,26 @@ final class FastTick {
         return true;
     }
 
-    /** Up to this long for page 3's rows to be all drawn before ⚡ starts by itself; read again this often. */
-    private static final long ROWS_WAIT_MS = 3000, ROWS_LOOK_MS = 250;
+    /** The last time ⚡ was to start by itself on page 3, and what came of it (⚡ Full report). */
+    private static volatile String autoSaid = "";
+    /** When that try began. */
+    private static long autoFrom;
+
+    static void autoSay(String what) {
+        autoSaid = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + what;
+    }
+
+    /** Up to this long for page 3 and its rows to be all drawn before ⚡ starts by itself; read again this often. */
+    private static final long ROWS_WAIT_MS = 5000, ROWS_LOOK_MS = 250;
 
     /**
      * ⚡ by itself starts once page 3's rows are all drawn. The page draws them one after another,
      * and ⚡ reads its boxes once as it starts: a row not there yet would never be ticked - and
      * would then be deleted as not added. So the boxes are read until their number (and how many
-     * of them can be ticked) holds from one read to the next, 0.25 s later (3 s at most); the last
+     * of them can be ticked) holds from one read to the next, 0.25 s later (5 s at most); the last
      * read is the one ⚡ starts from (not read a third time). A tap on ⚡ or ⚡⚡ meanwhile: not
-     * started. Page 1, 2 or 4 by then, 🤖 Auto turned off, something you started, the admin's
-     * stop: not started either.
+     * started. Never on page 1, 2 or 4 (looked at again while it may still turn into page 3);
+     * 🤖 Auto turned off, something you started, the admin's stop: not started either.
      */
     private static void rowsDrawn(AccessibilityService service, TextView b, boolean burst, int before, long until,
                                   java.util.function.BooleanSupplier wanted) {
@@ -317,6 +338,7 @@ final class FastTick {
         if (!InspectorService.alive || shown == null || shown.service != service || !wanted.getAsBoolean()
                 || !Auth.signedIn(service) || License.stopped(service) || License.buttonOff(service, "fast")) {
             b.setText(idle(b));
+            autoSay("not started: 🤖 Auto / ▶ Go off, something else started, the switch off, or the admin's stop - meanwhile");
             return;
         }
         long t0 = SystemClock.uptimeMillis();
@@ -337,21 +359,32 @@ final class FastTick {
             k = PageKind.Kind.OTHER;
         }
         long readMs = SystemClock.uptimeMillis() - t0;
+        boolean late = SystemClock.uptimeMillis() >= until;
         if (k == PageKind.Kind.CALENDAR || k == PageKind.Kind.SEVAK_LIST || k == PageKind.Kind.CONFIRM) {
-            b.setText(idle(b)); // not page 3 any more: nothing started
-            Toast.makeText(service, "⚡ Not started by itself - this is " + k.title(), Toast.LENGTH_SHORT).show();
+            // Never started on page 1, 2 or 4. Page 2 still there (page 3 slow to come after ▶ Go's
+            // Continue): looked at again, until page 3 is in - or, 5 s on, nothing started.
+            if (late) {
+                b.setText(idle(b));
+                Toast.makeText(service, "⚡ Not started by itself - this is " + k.title(), Toast.LENGTH_SHORT).show();
+                autoSay("not started: still " + k.title() + " after 5 s");
+                return;
+            }
+            starting = () -> rowsDrawn(service, b, burst, -1, until, wanted);
+            ui().postDelayed(starting, ROWS_LOOK_MS);
             return;
         }
         // The rows, and how many of their boxes can be ticked yet (a box the page switches on a
         // moment later would be left alone): the same in two reads running - all drawn.
         int seen = boxes.size() * 1000 + on;
-        boolean late = SystemClock.uptimeMillis() >= until;
         if (late && boxes.isEmpty()) {
             b.setText(idle(b)); // no rows came: nothing started (nothing else stopped either)
             Toast.makeText(service, "⚡ Not started by itself - no rows on page 3", Toast.LENGTH_SHORT).show();
+            autoSay("not started: no rows on page 3 after 5 s");
             return;
         }
         if (!boxes.isEmpty() && seen == before || late) {
+            autoSay("started by itself: " + boxes.size() + " row(s), all drawn after "
+                    + (SystemClock.uptimeMillis() - autoFrom) + " ms");
             begin(service, b, burst, boxes, readMs);
             return;
         }
@@ -418,6 +451,7 @@ final class FastTick {
                         .append(REPORTS.get(i));
             }
         }
+        if (!autoSaid.isEmpty()) all.append("\n⚡ by itself on page 3, last: ").append(autoSaid).append('\n');
         if (!lastReport.isEmpty()) all.append("\n\n----- ⚡ LAST RUN -----\n").append(lastReport);
         if (FINISH.length() > 0) all.append("\n----- ⚡ AFTER THE TICKING -----\n").append(FINISH);
         String touches = TouchLog.text();
