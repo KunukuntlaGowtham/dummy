@@ -275,14 +275,14 @@ final class FastTick {
     }
 
     /**
-     * Page 3 reached with 🤖 Auto on, or ▶ Go / 📅 Book past page 2 (⚙ Settings → Auto flow: what
-     * ticks page 3 by itself): ⚡ starts by itself - box by box, or ⚡⚡ all at once for
-     * {@code burst} - just as a tap on that button starts it (everything else stopped, 🤖 Auto
-     * resting until page 1 or 2, its count on the button: a tap on it stops it), with the same
-     * finish - once page 3's rows are all drawn ({@link #rowsDrawn}). The caller has made sure this
-     * is page 3 and nothing else runs; {@code wanted} says whether it is still wanted when the rows
-     * are in (🤖 Auto still on, ▶ Go not stopped). False when ⚡ can't start (signed out, the admin
-     * turned it off, its buttons not up yet): then ☑ Tick starts, as before.
+     * Page 3 reached with 🤖 Auto on and ⚙ Settings → Auto flow → "Start ⚡ Fast by itself on page
+     * 3" checked: ⚡ starts by itself - box by box, or ⚡⚡ all at once for {@code burst} - just as
+     * a tap on that button starts it (everything else stopped, 🤖 Auto resting until page 1 or 2,
+     * its count on the button: a tap on it stops it), with the same finish - once page 3's rows
+     * are all drawn ({@link #rowsDrawn}). The caller has made sure this is page 3 and nothing else
+     * runs; {@code wanted} says whether it is still wanted when the rows are in (🤖 Auto still on,
+     * nothing else started). False when ⚡ can't start (signed out, the admin turned it off, its
+     * buttons not up yet): then ☑ Tick starts, as before.
      */
     static boolean autoStart(AccessibilityService service, boolean burst, java.util.function.BooleanSupplier wanted) {
         if (shown == null || shown.service != service) return false;
@@ -308,8 +308,8 @@ final class FastTick {
      * would then be deleted as not added. So the boxes are read until their number (and how many
      * of them can be ticked) holds from one read to the next, 0.25 s later (3 s at most); the last
      * read is the one ⚡ starts from (not read a third time). A tap on ⚡ or ⚡⚡ meanwhile: not
-     * started. Page 1, 2 or 4 by then, 🤖 Auto turned off, ▶ Go stopped, the admin's stop: not
-     * started either.
+     * started. Page 1, 2 or 4 by then, 🤖 Auto turned off, something you started, the admin's
+     * stop: not started either.
      */
     private static void rowsDrawn(AccessibilityService service, TextView b, boolean burst, int before, long until,
                                   java.util.function.BooleanSupplier wanted) {
@@ -522,7 +522,7 @@ final class FastTick {
     private final java.util.Set<Integer> burstOn = new java.util.HashSet<>();
 
     /**
-     * {@code readBoxes}: started by itself on page 3 (🤖 Auto / ▶ Go) from the page's boxes just
+     * {@code readBoxes}: started by itself on page 3 (🤖 Auto) from the page's boxes just
      * read (in {@code readMs}) - not read again; null: tapped, the page is read now.
      */
     void start(boolean burst, List<AccessibilityNodeInfo> readBoxes, long readMs) {
@@ -544,7 +544,7 @@ final class FastTick {
         pass = 1;
         log(burst ? "⚡ Fast tick ALL AT ONCE (⚡⚡ All, or a long press on ⚡): every empty box clicked straight after the other, then all checked"
                 : "⚡ Fast tick: every empty box, one after another - pop-ups are left for you to clear");
-        if (byItself) log("started by itself on page 3 (🤖 Auto, or ▶ Go / 📅 Book past page 2), its rows all drawn");
+        if (byItself) log("started by itself on page 3 (🤖 Auto, ⚙ Settings: ⚡ Fast by itself), its rows all drawn");
         burstClicked.clear();
         burstOn.clear();
         List<AccessibilityNodeInfo> boxes;
