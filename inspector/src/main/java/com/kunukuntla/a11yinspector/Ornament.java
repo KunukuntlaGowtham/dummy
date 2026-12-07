@@ -74,10 +74,12 @@ final class Ornament {
                 glow = new Paint(Paint.ANTI_ALIAS_FLAG), light = new Paint(Paint.ANTI_ALIAS_FLAG),
                 sun = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float sunX, sunY, templeX, templeY;
+        private final Theme th;
 
         Dawn(Context c, float density) {
             super(c);
             d = density;
+            th = Theme.of(c);
             setWillNotDraw(false);
             setClipChildren(false);
             Random rnd = new Random(5);
@@ -91,7 +93,7 @@ final class Ornament {
                 embers[i] = new float[] {0.05f + rnd.nextFloat() * 0.9f, rnd.nextFloat(), 6000 + rnd.nextFloat() * 4000,
                         (0.6f + rnd.nextFloat() * 0.7f) * d, (5 + rnd.nextFloat() * 12) * d, rnd.nextFloat() * 6.28f};
             }
-            for (int i = 0; i < HILLS; i++) hillColour[i] = IntroScene.mix(0xFF7E4366, 0xFF120A12, i / (float) (HILLS - 1));
+            for (int i = 0; i < HILLS; i++) hillColour[i] = Theme.mix(th.hillFar, th.hillNear, i / (float) (HILLS - 1));
             glow.setShader(new RadialGradient(0, 0, 1, new int[] {0xCCFFC04D, 0x55FF9A00, 0x00FF9A00},
                     new float[] {0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
             sun.setShader(new RadialGradient(0, 0, 1, new int[] {0xFFFFF8E0, 0xFFFFD27A, 0xCCFFA726, 0x00FF8F00},
@@ -118,9 +120,8 @@ final class Ornament {
         protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
             if (w <= 0 || h <= 0) return;
-            sky.setShader(new LinearGradient(0, 0, 0, h, new int[] {0xFF07070C, 0xFF140E24, 0xFF3A1C3E, 0xFF8A3A2A, 0xFF0B0B0E},
-                    new float[] {0f, 0.35f, 0.62f, 0.8f, 1f}, Shader.TileMode.CLAMP));
-            fade.setShader(new LinearGradient(0, h * 0.78f, 0, h, 0x000B0B0E, 0xFF0B0B0E, Shader.TileMode.CLAMP));
+            sky.setShader(new LinearGradient(0, 0, 0, h, th.sky, new float[] {0f, 0.35f, 0.62f, 0.8f, 1f}, Shader.TileMode.CLAMP));
+            fade.setShader(new LinearGradient(0, h * 0.78f, 0, h, Theme.a(0, th.bg), th.bg, Shader.TileMode.CLAMP));
             sunX = w * 0.70f;
             sunY = h * 0.80f;
             // The sun's light, in rays.
@@ -133,7 +134,9 @@ final class Ornament {
                 rays.lineTo(sunX + (float) (Math.cos(a + half) * far), sunY + (float) (Math.sin(a + half) * far));
                 rays.close();
             }
-            light.setShader(new RadialGradient(sunX, sunY, far, new int[] {0x33FFD25E, 0x10FFB81C, 0x00FFB81C},
+            light.setShader(new RadialGradient(sunX, sunY, far, th.dark
+                    ? new int[] {Theme.a(0x33, th.accentLight), Theme.a(0x10, th.accent), Theme.a(0, th.accent)}
+                    : new int[] {Theme.a(0x4D, th.glow), Theme.a(0x18, th.glow), Theme.a(0, th.glow)},
                     new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             // Seven ridges, far to near; the third rises to the holy hill, under the sun.
             Random rnd = new Random(77);
@@ -167,11 +170,13 @@ final class Ornament {
             if (w <= 0 || h <= 0 || hills[0] == null) return;
             long t = SystemClock.uptimeMillis();
             canvas.drawRect(0, 0, w, h, sky);
-            for (float[] s : stars) {
-                float a = 0.25f + 0.55f * (0.5f + 0.5f * (float) Math.sin(t * s[4] + s[3]));
-                paint.setColor(0xFFFFF3D6);
-                paint.setAlpha(Math.round(255 * a));
-                canvas.drawCircle(s[0] * w, s[1] * h, s[2], paint);
+            if (th.stars) {
+                for (float[] s : stars) {
+                    float a = 0.25f + 0.55f * (0.5f + 0.5f * (float) Math.sin(t * s[4] + s[3]));
+                    paint.setColor(0xFFFFF3D6);
+                    paint.setAlpha(Math.round(255 * a));
+                    canvas.drawCircle(s[0] * w, s[1] * h, s[2], paint);
+                }
             }
             // The rays sway a little and breathe.
             canvas.save();
@@ -195,17 +200,17 @@ final class Ornament {
                 paint.setColor(hillColour[i]);
                 canvas.drawPath(hills[i], paint);
                 if (i == 2) { // the vimana, gold in the dawn
-                    float th = 21 * d;
+                    float tall = 21 * d;
                     canvas.save();
-                    canvas.translate(templeX, templeY - th * 0.45f);
-                    canvas.scale(th * 1.15f, th * 1.15f);
+                    canvas.translate(templeX, templeY - tall * 0.45f);
+                    canvas.scale(tall * 1.15f, tall * 1.15f);
                     glow.setAlpha(Math.round(200 * pulse));
                     canvas.drawCircle(0, 0, 1, glow);
                     canvas.restore();
                     canvas.save();
                     canvas.translate(templeX, templeY + 2 * d);
-                    canvas.scale(th, th);
-                    paint.setColor(0xFFFFC23D);
+                    canvas.scale(tall, tall);
+                    paint.setColor(th.dark ? 0xFFFFC23D : 0xFFE08A00);
                     canvas.drawPath(temple, paint);
                     canvas.restore();
                 }
@@ -216,7 +221,7 @@ final class Ornament {
                 float x = e[0] * w + (float) Math.sin(u * 7 + e[5]) * e[4];
                 float y = h * 0.86f - u * h * 0.7f;
                 float a = Math.min(1f, Math.min(u / 0.15f, (1 - u) / 0.3f));
-                paint.setColor(0xFFFFC96B);
+                paint.setColor(th.dark ? th.accentLight : th.accentDeep);
                 paint.setAlpha(Math.round(60 * a));
                 canvas.drawCircle(x, y, e[3] * 2.4f, paint);
                 paint.setAlpha(Math.round(220 * a));
@@ -240,7 +245,9 @@ final class Ornament {
             setWillNotDraw(false);
             setClipChildren(false);
             addView(picture, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            halo.setShader(new RadialGradient(0, 0, 1, new int[] {0x00FFC04D, 0x73FFC04D, 0x00FFB81C},
+            Theme th = Theme.of(c);
+            int h = Theme.mix(th.accentLight, th.accent, 0.5f);
+            halo.setShader(new RadialGradient(0, 0, 1, new int[] {Theme.a(0, h), Theme.a(0x73, h), Theme.a(0, th.accent)},
                     new float[] {0.5f, 0.7f, 1f}, Shader.TileMode.CLAMP));
         }
 
@@ -279,19 +286,22 @@ final class Ornament {
         private final Paint left = new Paint(Paint.ANTI_ALIAS_FLAG), right = new Paint(Paint.ANTI_ALIAS_FLAG),
                 gold = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path petal = petal();
+        private final Theme th;
 
         Divider(Context c, float density) {
             super(c);
             d = density;
-            gold.setColor(0xFFFFC94D);
+            th = Theme.of(c);
+            gold.setColor(th.ornament());
         }
 
         @Override
         protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
             float cx = w / 2f;
-            left.setShader(new LinearGradient(22 * d, 0, cx - 16 * d, 0, 0x00FFB81C, 0xB3FFB81C, Shader.TileMode.CLAMP));
-            right.setShader(new LinearGradient(cx + 16 * d, 0, w - 22 * d, 0, 0xB3FFB81C, 0x00FFB81C, Shader.TileMode.CLAMP));
+            int line = th.dark ? th.accent : th.accentDeep;
+            left.setShader(new LinearGradient(22 * d, 0, cx - 16 * d, 0, Theme.a(0, line), Theme.a(0xB3, line), Shader.TileMode.CLAMP));
+            right.setShader(new LinearGradient(cx + 16 * d, 0, w - 22 * d, 0, Theme.a(0xB3, line), Theme.a(0, line), Shader.TileMode.CLAMP));
             left.setStrokeWidth(Math.max(1, d));
             right.setStrokeWidth(Math.max(1, d));
         }
@@ -321,7 +331,8 @@ final class Ornament {
 
         Lotus(Context c) {
             super(c);
-            gold.setColor(0xFFFFB81C);
+            Theme th = Theme.of(c);
+            gold.setColor(th.dark ? th.accent : th.accentDeep);
         }
 
         @Override
@@ -586,9 +597,12 @@ final class Ornament {
         private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path chevron = new Path();
 
+        private final Theme th;
+
         FlowLink(Context c, float density) {
             super(c);
             d = density;
+            th = Theme.of(c);
             pen.setStyle(Paint.Style.STROKE);
             pen.setStrokeCap(Paint.Cap.ROUND);
             pen.setStrokeJoin(Paint.Join.ROUND);
@@ -599,7 +613,7 @@ final class Ornament {
         @Override
         protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
-            pen.setShader(new LinearGradient(0, 0, 0, h, 0x40FFB81C, 0xF2FFC94D, Shader.TileMode.CLAMP));
+            pen.setShader(new LinearGradient(0, 0, 0, h, Theme.a(0x40, th.ornament()), Theme.a(0xF2, th.ornament()), Shader.TileMode.CLAMP));
             float x = w / 2f, bottom = h - 3 * d;
             chevron.reset();
             chevron.moveTo(x, 3 * d);
@@ -612,6 +626,109 @@ final class Ornament {
         @Override
         protected void onDraw(Canvas canvas) {
             canvas.drawPath(chevron, pen);
+        }
+    }
+
+    /**
+     * A colour theme in small (⚙ Settings → 🎨 Colour theme): its dawn sky with the sun over its
+     * hills, its raised accent card and a card with two lines of text - ringed in its accent when
+     * it is the one chosen.
+     */
+    static final class Swatch extends View {
+
+        private final Theme t;
+        private final boolean chosen;
+        private final float d;
+        private final int edge;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), sky = new Paint(Paint.ANTI_ALIAS_FLAG),
+                fill = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG),
+                sun = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path clip = new Path(), far = new Path(), near = new Path();
+        private final RectF box = new RectF(), r = new RectF();
+
+        /** {@code edge}: the outline when not chosen (the screen's own thin-line colour). */
+        Swatch(Context c, Theme t, boolean chosen, int edge, float density) {
+            super(c);
+            this.t = t;
+            this.chosen = chosen;
+            this.edge = edge;
+            d = density;
+            ring.setStyle(Paint.Style.STROKE);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); // its tile says what it is
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            float rad = 14 * d, skyH = h * 0.52f;
+            box.set(0, 0, w, h);
+            clip.reset();
+            clip.addRoundRect(box, rad, rad, Path.Direction.CW);
+            sky.setShader(new LinearGradient(0, 0, 0, skyH, t.sky, new float[] {0f, 0.35f, 0.62f, 0.8f, 1f}, Shader.TileMode.CLAMP));
+            sun.setShader(new RadialGradient(w * 0.68f, skyH * 0.78f, 13 * d, new int[] {0xFFFFF8E0, 0xFFFFD27A, 0x00FFA726},
+                    new float[] {0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+            float cardTop = skyH + 7 * d;
+            fill.setShader(new LinearGradient(0, cardTop, 0, cardTop + 15 * d, new int[] {t.accentLight, t.accent, t.accentDeep},
+                    new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            far.reset();
+            near.reset();
+            far.moveTo(0, skyH);
+            near.moveTo(0, skyH);
+            for (int i = 0; i <= 24; i++) {
+                float x = w * i / 24f, u = i / 24f;
+                far.lineTo(x, skyH * (0.70f - 0.10f * (float) Math.sin(u * 6.28 * 1.3 + 0.6)));
+                near.lineTo(x, skyH * (0.84f - 0.07f * (float) Math.sin(u * 6.28 * 2.1 + 2.0)));
+            }
+            far.lineTo(w, skyH);
+            near.lineTo(w, skyH);
+            far.close();
+            near.close();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight(), skyH = h * 0.52f, pad = 8 * d;
+            if (w <= 0 || h <= 0) return;
+            canvas.save();
+            canvas.clipPath(clip);
+            paint.setShader(null);
+            paint.setColor(t.bg);
+            canvas.drawRect(box, paint);
+            canvas.drawRect(0, 0, w, skyH, sky);
+            canvas.drawCircle(w * 0.68f, skyH * 0.78f, 13 * d, sun);
+            paint.setColor(t.hillFar);
+            canvas.drawPath(far, paint);
+            paint.setColor(t.hillNear);
+            canvas.drawPath(near, paint);
+            // The raised accent card, and a card with two lines of text.
+            float top = skyH + 7 * d;
+            r.set(pad, top, w - pad, top + 15 * d);
+            canvas.drawRoundRect(r, 5 * d, 5 * d, fill);
+            paint.setColor(Theme.a(0xCC, t.onAccent));
+            r.set(pad + 6 * d, top + 6 * d, pad + 6 * d + (w - 2 * pad) * 0.38f, top + 9 * d);
+            canvas.drawRoundRect(r, 2 * d, 2 * d, paint);
+            float cardY = top + 20 * d;
+            r.set(pad, cardY, w - pad, h - pad);
+            paint.setColor(t.cardTop);
+            canvas.drawRoundRect(r, 5 * d, 5 * d, paint);
+            paint.setColor(t.line);
+            ring.setStrokeWidth(Math.max(1, d * 0.8f));
+            ring.setColor(t.line);
+            canvas.drawRoundRect(r, 5 * d, 5 * d, ring);
+            paint.setColor(t.text);
+            float lineY = cardY + 6 * d;
+            r.set(pad + 6 * d, lineY, pad + 6 * d + (w - 2 * pad) * 0.55f, lineY + 3 * d);
+            canvas.drawRoundRect(r, 2 * d, 2 * d, paint);
+            paint.setColor(t.text2);
+            r.set(pad + 6 * d, lineY + 6 * d, pad + 6 * d + (w - 2 * pad) * 0.35f, lineY + 9 * d);
+            canvas.drawRoundRect(r, 2 * d, 2 * d, paint);
+            canvas.restore();
+            // Its outline: the accent, thick, when chosen.
+            float sw = chosen ? 2.6f * d : Math.max(1, d);
+            ring.setStrokeWidth(sw);
+            ring.setColor(chosen ? (t.dark ? t.accentLight : t.accentDeep) : edge);
+            r.set(sw / 2, sw / 2, w - sw / 2, h - sw / 2);
+            canvas.drawRoundRect(r, 14 * d - sw / 2, 14 * d - sw / 2, ring);
         }
     }
 }

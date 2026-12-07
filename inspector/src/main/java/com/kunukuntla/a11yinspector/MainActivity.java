@@ -87,7 +87,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         ui = new Ui(this);
         // Black and gold: dialogs (the date picker) and the keyboard dark too.
-        setTheme(R.style.Gowtham);
+        setTheme(ui.dark ? R.style.Gowtham : R.style.GowthamLight);
         super.onCreate(savedInstanceState);
         bars();
         // ✨ The opening: only when the app is opened fresh (not when the screen is only redrawn).
@@ -147,15 +147,15 @@ public class MainActivity extends Activity {
         if (intro) Intro.play(this, ui, badgeView);
     }
 
-    /** The page: black, warmed by a soft gold light from the top-left (as on the reference's cards). */
+    /** The page: the theme's dark (or cream), warmed by a soft light of its accent from the top-left. */
     private android.graphics.drawable.Drawable warmPage() {
         GradientDrawable light = new GradientDrawable();
         light.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        light.setColors(new int[] {0x33FFB81C, 0x0FFFB81C, 0x00FFB81C});
+        light.setColors(new int[] {ui.th.accentAt(ui.dark ? 0x33 : 0x40), ui.th.accentAt(0x0F), ui.th.accentAt(0)});
         light.setGradientCenter(0.1f, 0.02f);
         light.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 1.05f);
         // A big lotus mandala in faint gold lines, low on the right, behind everything.
-        Ornament.Mandala mandala = new Ornament.Mandala(0x14FFB81C, 0.9f, 0.84f, 0.3f, ui.dp(1.1f), 0);
+        Ornament.Mandala mandala = new Ornament.Mandala(Theme.a(ui.dark ? 0x14 : 0x1F, ui.accent), 0.9f, 0.84f, 0.3f, ui.dp(1.1f), 0);
         return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
                 new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, ui.wash), light, mandala});
     }
@@ -170,18 +170,19 @@ public class MainActivity extends Activity {
         return ui.pressScale(e);
     }
 
-    /** Gold letters: pale gold at the top, deep gold below (set again whenever its size changes). */
-    private static void goldLetters(TextView t) {
-        t.setTextColor(Color.WHITE);
+    /** The name's letters: light at the top, deep below, in the theme's colours (set again whenever its size changes). */
+    private void goldLetters(TextView t) {
+        t.setTextColor(ui.th.titleMid);
         t.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
             if (b - tp != ob - ot) goldShader(t);
         });
     }
 
-    private static void goldShader(TextView t) {
+    private void goldShader(TextView t) {
         float top = t.getPaddingTop(), bottom = Math.max(top + 1, t.getHeight() - t.getPaddingBottom());
         t.getPaint().setShader(new android.graphics.LinearGradient(0, top, 0, bottom,
-                new int[] {0xFFFFF0B0, 0xFFFFC233, 0xFFE08A00}, new float[] {0f, 0.5f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+                new int[] {ui.th.titleTop, ui.th.titleMid, ui.th.titleBottom}, new float[] {0f, 0.5f, 1f},
+                android.graphics.Shader.TileMode.CLAMP));
         t.invalidate();
     }
 
@@ -200,7 +201,8 @@ public class MainActivity extends Activity {
         if (t != null && t.getWidth() > 0 && t.isShown()) {
             float w = t.getWidth();
             android.graphics.LinearGradient g = new android.graphics.LinearGradient(0, 0, w * 0.3f, 0,
-                    new int[] {0xFFFFC233, 0xFFFFF8E0, 0xFFFFC233}, new float[] {0f, 0.5f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                    new int[] {ui.th.titleMid, ui.dark ? 0xFFFFF8E0 : ui.th.titleTop, ui.th.titleMid}, new float[] {0f, 0.5f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP);
             android.graphics.Matrix m = new android.graphics.Matrix();
             t.getPaint().setShader(g);
             android.animation.ValueAnimator run = android.animation.ValueAnimator.ofFloat(-w * 0.35f, w * 1.05f);
@@ -291,8 +293,8 @@ public class MainActivity extends Activity {
         status.setText(on ? "●  Buttons on" : "○  Off · tap to turn on");
         status.setContentDescription(on ? "The Gowtham service is on" : "Off - tap to turn on in Accessibility");
         status.setTextColor(on ? ui.green : ui.red);
-        GradientDrawable sb = ui.round(on ? 0x1F32D74B : 0x24FF453A, 18);
-        sb.setStroke(Math.max(1, ui.dp(1)), on ? 0x5932D74B : 0x66FF453A);
+        GradientDrawable sb = ui.round(Theme.a(on ? 0x1F : 0x24, on ? ui.green : ui.red), 18);
+        sb.setStroke(Math.max(1, ui.dp(1)), Theme.a(on ? 0x59 : 0x66, on ? ui.green : ui.red));
         status.setBackground(sb);
         String text = lastReport();
         reportHead.setText(reportTitle(text));
@@ -319,15 +321,18 @@ public class MainActivity extends Activity {
             w.setNavigationBarColor(Color.TRANSPARENT);
             android.view.WindowInsetsController c = w.getInsetsController();
             if (c != null) {
-                int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                c.setSystemBarsAppearance(ui.dark ? 0 : light,
-                        light | android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+                // A light theme: the clock and icons at the top and bottom drawn dark.
+                int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+                c.setSystemBarsAppearance(ui.dark ? 0 : light, light);
             }
         } else {
             // Older Android: the bars keep their place, coloured to match.
             w.setStatusBarColor(ui.wash[0]);
             w.setNavigationBarColor(ui.bg);
-            if (!ui.dark) w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            if (!ui.dark) {
+                w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            }
         }
     }
 
@@ -366,18 +371,18 @@ public class MainActivity extends Activity {
         top.setClipChildren(false);
         badgeView = badge(54);
         top.addView(emblem(badgeView), new LinearLayout.LayoutParams(ui.dp(54), ui.dp(54)));
-        TextView om = ui.text("ఓం నమో వేంకటేశాయ", 13, 0xE6FFD25E, true);
+        TextView om = ui.text("ఓం నమో వేంకటేశాయ", 13, ui.th.omText(), true);
         om.setGravity(Gravity.CENTER);
         om.setSingleLine(true);
         om.setEllipsize(TextUtils.TruncateAt.END);
         om.setLetterSpacing(0.04f);
-        om.setShadowLayer(ui.dp(6), 0, 0, 0x99FF9A00);
+        om.setShadowLayer(ui.dp(6), 0, 0, ui.th.glowAt(0x99));
         om.setPadding(ui.dp(8), 0, ui.dp(8), 0);
         top.addView(om, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView build = ui.chip("Build " + Updater.current(), 0xFF1C1B21, ui.accent);
+        TextView build = ui.chip("Build " + Updater.current(), ui.th.chip, ui.accent);
         build.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        GradientDrawable bb = ui.round(0xFF1C1B21, 18);
-        bb.setStroke(Math.max(1, ui.dp(1)), 0x66FFB81C);
+        GradientDrawable bb = ui.round(ui.th.chip, 18);
+        bb.setStroke(Math.max(1, ui.dp(1)), Theme.a(ui.dark ? 0x66 : 0x80, ui.accent));
         build.setBackground(bb);
         top.addView(build);
         head.addView(top);
@@ -385,7 +390,7 @@ public class MainActivity extends Activity {
         // The name in big gold letters (a shine runs across now and then), and who is signed in.
         TextView title = ui.display("Gowtham", 36, ui.accent);
         title.setPadding(0, ui.dp(12), 0, 0);
-        title.setShadowLayer(ui.dp(12), 0, 0, 0x66FF9A00);
+        title.setShadowLayer(ui.dp(12), 0, 0, ui.th.glowAt(0x66));
         goldLetters(title);
         titleView = title;
         head.addView(title);
@@ -398,11 +403,11 @@ public class MainActivity extends Activity {
         // Whether the round buttons are on (tap: Accessibility settings), ready to book, a newer build.
         LinearLayout chips = new LinearLayout(this);
         chips.setGravity(Gravity.CENTER_VERTICAL);
-        status = ui.chip("", 0x1F32D74B, ui.green);
+        status = ui.chip("", Theme.a(0x1F, ui.green), ui.green);
         status.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         chips.addView(status);
         // Ready to book, or how many things to fix: tap to see them.
-        readyChip = ui.chip("", 0xFF1C1B21, ui.text);
+        readyChip = ui.chip("", ui.th.chip, ui.text);
         readyChip.setOnClickListener(v -> {
             if (!tabViews.isEmpty()) tabViews.get(0).performClick();
         });
@@ -410,8 +415,8 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         rlp.leftMargin = ui.dp(8);
         chips.addView(readyChip, rlp);
-        updateChip = ui.chip("", 0xFF1C1B21, ui.accent);
-        GradientDrawable ub = ui.round(0xFF1C1B21, 18);
+        updateChip = ui.chip("", ui.th.chip, ui.accent);
+        GradientDrawable ub = ui.round(ui.th.chip, 18);
         ub.setStroke(Math.max(1, ui.dp(1)), ui.accent);
         updateChip.setBackground(ub);
         updateChip.setVisibility(View.GONE);
@@ -470,8 +475,8 @@ public class MainActivity extends Activity {
         pill.setBackground(ui.gold(24));
         pill.setElevation(ui.dp(6));
         if (Build.VERSION.SDK_INT >= 28) {
-            pill.setOutlineSpotShadowColor(0xFFFFB81C);
-            pill.setOutlineAmbientShadowColor(0xFFFFB81C);
+            pill.setOutlineSpotShadowColor(ui.goldMid);
+            pill.setOutlineAmbientShadowColor(ui.goldMid);
         }
         LinearLayout items = new LinearLayout(this);
         items.setTranslationZ(ui.dp(8)); // drawn over the pill
@@ -488,7 +493,7 @@ public class MainActivity extends Activity {
             }
         };
         bar.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
-        bar.setBackground(ui.edged(0xFF1A191F, 0xFF121216, 30));
+        bar.setBackground(ui.edged(ui.th.barTop, ui.th.barBottom, 30));
         bar.setElevation(ui.dp(10));
         bar.addView(pill, new android.widget.FrameLayout.LayoutParams(0, 0));
         bar.addView(items, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -658,22 +663,23 @@ public class MainActivity extends Activity {
         android.graphics.drawable.Drawable face;
         if (ready) {
             ink = ui.onGold;
-            soft = 0xB317130A;
-            lines = 0x3D7A4200;
+            soft = Theme.a(0xB3, ui.onGold);
+            lines = Theme.a(0x3D, ui.goldUnder);
             face = ui.gold(30);
             under = ui.goldUnder;
         } else if (bad > 0) {
             ink = 0xFFFFF4E6;
             soft = 0xBFFFE3C4;
-            lines = 0x33FFD25E;
-            face = ui.edged(0xFFB3241F, 0xFF6E0C0C, 30, 0xF2FFD25E);
+            lines = Theme.a(0x33, ui.goldLight);
+            face = ui.edged(0xFFB3241F, 0xFF6E0C0C, 30, Theme.a(0xF2, ui.goldLight));
             under = 0xFF3A0606;
         } else {
-            ink = 0xFFFFB347;
-            soft = 0xA6FFE3C4;
-            lines = 0x24FFB81C;
-            face = ui.edged(0xFF2C2218, 0xFF17120C, 30, 0xE6FF9F0A);
-            under = 0xFF0B0907;
+            ink = ui.dark ? 0xFFFFB347 : 0xFF9A4A00;
+            soft = ui.dark ? 0xA6FFE3C4 : Theme.a(0xCC, ui.text2);
+            lines = Theme.a(0x24, ui.accent);
+            face = ui.edged(Theme.mix(ui.th.cardTop, ui.orange, ui.dark ? 0.10f : 0.08f),
+                    Theme.mix(ui.th.cardBottom, ui.orange, ui.dark ? 0.04f : 0.03f), 30, Theme.a(0xE6, ui.orange));
+            under = ui.dark ? Theme.mix(ui.bg, 0xFF000000, 0.3f) : Theme.mix(ui.bg, 0xFF6F5B45, 0.35f);
         }
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -700,12 +706,13 @@ public class MainActivity extends Activity {
         top.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         // Check again: a round button (dark on the gold card, gold on the others) in its ring.
         android.widget.FrameLayout dial = new android.widget.FrameLayout(this);
-        Ornament.Ring ring = new Ornament.Ring(this, ui.dp(3.5f), ready ? 0x2617130A : 0x29FFFFFF,
-                ready ? 0xD917130A : ui.goldLight);
+        Ornament.Ring ring = new Ornament.Ring(this, ui.dp(3.5f),
+                ready ? Theme.a(0x26, ui.onGold) : bad > 0 || ui.dark ? 0x29FFFFFF : Theme.a(0x26, ui.text),
+                ready ? Theme.a(0xD9, ui.onGold) : bad > 0 || ui.dark ? ui.goldLight : ui.goldDeep);
         dial.addView(ring, new android.widget.FrameLayout.LayoutParams(ui.dp(68), ui.dp(68), Gravity.CENTER));
-        TextView again = ui.text("↻", 22, ready ? Color.WHITE : ui.onGold, true);
+        TextView again = ui.text("↻", 22, ready ? (ui.dark ? Color.WHITE : ui.bg) : ui.onGold, true);
         again.setGravity(Gravity.CENTER);
-        again.setBackground(ui.pressable(ready ? ui.oval(0xFF141418) : ui.goldOval(), 28));
+        again.setBackground(ui.pressable(ready ? ui.oval(ui.dark ? 0xFF141418 : ui.text) : ui.goldOval(), 28));
         again.setElevation(ui.dp(4));
         ui.pressScale(again);
         again.setContentDescription("Check again");
@@ -724,14 +731,14 @@ public class MainActivity extends Activity {
         LinearLayout counts = new LinearLayout(this);
         counts.setPadding(0, ui.dp(14), 0, 0);
         if (ready) {
-            counts.addView(readyCount("✓ " + good + " good", 0x2617130A, ink));
+            counts.addView(readyCount("✓ " + good + " good", Theme.a(0x26, ui.onGold), ink));
         } else if (bad > 0) {
             counts.addView(readyCount("✓ " + good + " good", 0x29FFFFFF, ink));
             if (warn > 0) counts.addView(readyCount("! " + warn + " to check", 0x33000000, 0xFFFFC46B));
             counts.addView(readyCount("✗ " + bad + " to fix", 0x4D000000, Color.WHITE));
         } else {
-            counts.addView(readyCount("✓ " + good + " good", 0x1FFFB81C, ui.accent));
-            counts.addView(readyCount("! " + warn + " to check", 0x29FF9F0A, 0xFFFFB347));
+            counts.addView(readyCount("✓ " + good + " good", Theme.a(0x1F, ui.accent), ui.accent));
+            counts.addView(readyCount("! " + warn + " to check", Theme.a(0x29, ui.orange), ink));
         }
         card.addView(counts);
 
@@ -768,7 +775,7 @@ public class MainActivity extends Activity {
      */
     private View readyRow(ReadyCheck.Item i) {
         int colour = i.level == ReadyCheck.BAD ? ui.red : i.level == ReadyCheck.WARN ? ui.orange
-                : i.level == ReadyCheck.OK ? ui.accent : 0xFF8E8E96;
+                : i.level == ReadyCheck.OK ? ui.accent : ui.text2;
         View end = null;
         if (i.fix != null) {
             TextView b = i.level == ReadyCheck.BAD ? ui.goldPill(i.fixLabel) : ui.tonal(i.fixLabel);
@@ -856,14 +863,14 @@ public class MainActivity extends Activity {
                 case ReportText.LEAD:
                     out.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), m[0], m[1], flags);
                     out.setSpan(new android.text.style.RelativeSizeSpan(1.12f), m[0], m[1], flags);
-                    out.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFF4DC), m[0], m[1], flags);
+                    out.setSpan(new android.text.style.ForegroundColorSpan(ui.dark ? 0xFFFFF4DC : ui.text), m[0], m[1], flags);
                     break;
                 case ReportText.HEADING:
                     out.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), m[0], m[1], flags);
-                    out.setSpan(new android.text.style.ForegroundColorSpan(ui.goldLight), m[0], m[1], flags);
+                    out.setSpan(new android.text.style.ForegroundColorSpan(ui.dark ? ui.goldLight : ui.accent), m[0], m[1], flags);
                     break;
                 case ReportText.TIME:
-                    out.setSpan(new android.text.style.ForegroundColorSpan(0xFF9A8F70), m[0], m[1], flags);
+                    out.setSpan(new android.text.style.ForegroundColorSpan(Theme.mix(ui.text2, ui.accent, 0.25f)), m[0], m[1], flags);
                     break;
                 case ReportText.GOOD:
                     out.setSpan(new android.text.style.ForegroundColorSpan(ui.green), m[0], m[1], flags);
@@ -908,7 +915,7 @@ public class MainActivity extends Activity {
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
         b.setPadding(ui.dp(4), ui.dp(14), ui.dp(4), ui.dp(12));
-        b.setBackground(ui.pressable(ui.edged(0xFF1F1E25, ui.card, 20), 20));
+        b.setBackground(ui.pressable(ui.edged(ui.th.cardTop, ui.card, 20), 20));
         TextView i = ui.text(icon, 21, ui.accent, false);
         i.setGravity(Gravity.CENTER);
         b.addView(i);
@@ -1002,6 +1009,9 @@ public class MainActivity extends Activity {
         s.setOrientation(LinearLayout.VERTICAL);
         s.setPadding(0, ui.dp(2), 0, ui.dp(32));
 
+        s.addView(ui.group("🎨 Colour theme", themePicker(sp)));
+        s.addView(ui.footnote("The app's screen in the colours you like. The round buttons over the TTD page and the intro keep their black and gold."));
+
         s.addView(ui.group("Round buttons on the screen", buttonTiles(sp),
                 ui.switchRow(sp, "show_page", true, "📍", 0x1565C0, "Page badge", "The pill at the top: which page is open"),
                 ui.switchRow(sp, "show_clock", true, "🕒", 0x37474F, "Clock", "Internet time, top right - drag it anywhere")));
@@ -1037,6 +1047,50 @@ public class MainActivity extends Activity {
         ScrollView scroll = scroller();
         scroll.addView(s);
         return scroll;
+    }
+
+    /**
+     * 🎨 The colour themes, three to a row, each a small picture of itself (its dawn, its hills, its
+     * accent card); the one on is ringed. A tap puts another on: the screen is drawn again in it.
+     */
+    private View themePicker(SharedPreferences sp) {
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(ui.dp(10), ui.dp(12), ui.dp(10), ui.dp(8));
+        LinearLayout row = null;
+        for (int i = 0; i < Theme.ALL.length; i++) {
+            Theme t = Theme.ALL[i];
+            if (i % 3 == 0) {
+                row = new LinearLayout(this);
+                grid.addView(row);
+            }
+            boolean on = t == ui.th;
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER_HORIZONTAL);
+            tile.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(6));
+            tile.addView(new Ornament.Swatch(this, t, on, ui.line, ui.density),
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(98)));
+            TextView name = ui.text((on ? "✓ " : "") + t.name, 12.5f, on ? ui.accent : ui.text, on);
+            name.setGravity(Gravity.CENTER);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setPadding(0, ui.dp(6), 0, 0);
+            tile.addView(name);
+            tile.setContentDescription(t.name + " colour theme" + (on ? ", on" : ""));
+            tile.setBackground(ui.rippleOnly());
+            tile.setOnClickListener(v -> {
+                if (t == ui.th) return;
+                sp.edit().putString("theme", t.key).apply();
+                Ui.tick(v);
+                v.postDelayed(this::recreate, 140); // the press seen first, then the screen in its new colours
+            });
+            ui.pressScale(tile);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            lp.setMargins(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+            row.addView(tile, lp);
+        }
+        return grid;
     }
 
     /** The round buttons as tiles, three in a row, each showing how it looks; tap to show / hide. */
@@ -1319,8 +1373,8 @@ public class MainActivity extends Activity {
             old.setTextColor(ui.red);
             box.addView(old);
         }
-        box.addView(ui.body("• Buttons disappear after a while (Xiaomi, Redmi, POCO, Oppo, Realme, Vivo, OnePlus): "
-                + "set Battery to No restrictions and allow Autostart."));
+        box.addView(ui.body("• Buttons disappear after a while, or a first press on them does nothing (Xiaomi, Redmi, "
+                + "POCO, Oppo, Realme, Vivo, OnePlus): set Battery to No restrictions and allow Autostart."));
         box.addView(ui.body("• Android 13+: the Accessibility switch is greyed out (\"Restricted setting\"): App info → ⋮ → "
                 + "Allow restricted settings."));
         box.addView(ui.body("• Dark mode or a vivid screen colour setting can change colours: if Go picks the wrong "
@@ -1333,6 +1387,28 @@ public class MainActivity extends Activity {
         LinearLayout buttons = ui.buttonRow(battery, info);
         buttons.setPadding(0, ui.dp(10), 0, 0);
         box.addView(buttons);
+        // A press on a round button that did nothing: what the phone passed on, to send.
+        TextView taps = ui.body("👆 A press on a round button did nothing? Copy what the phone passed on for the last "
+                + "presses (only button names and times) and send it.");
+        taps.setPadding(0, ui.dp(14), 0, ui.dp(2));
+        box.addView(taps);
+        TextView copyTaps = ui.tonal("Copy the last presses");
+        copyTaps.setOnClickListener(v -> {
+            String log = TouchLog.text();
+            if (log.isEmpty()) {
+                Toast.makeText(this, "No press on a round button yet (since the buttons came on)", Toast.LENGTH_LONG).show();
+                return;
+            }
+            String head = "Gowtham build " + Updater.current() + " · Android " + Build.VERSION.RELEASE + " · "
+                    + (Build.MANUFACTURER + " " + Build.MODEL).trim() + "\n";
+            ClipboardManager cb = getSystemService(ClipboardManager.class);
+            if (cb != null) cb.setPrimaryClip(ClipData.newPlainText("Gowtham presses", head + log));
+            Toast.makeText(this, "👆 Copied - paste it in the chat", Toast.LENGTH_LONG).show();
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = ui.dp(8);
+        box.addView(copyTaps, clp);
         return ui.pad(box);
     }
 
@@ -1600,7 +1676,7 @@ public class MainActivity extends Activity {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.addView(new Ornament.FlowLink(this, ui.density), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(how == null ? 24 : 28)));
         if (how != null) {
-            TextView t = ui.text(how, 13.5f, 0xD9FFD25E, true);
+            TextView t = ui.text(how, 13.5f, ui.dark ? Theme.a(0xD9, ui.goldLight) : ui.accent, true);
             t.setPadding(0, 0, ui.dp(8), 0);
             r.addView(t);
         }
@@ -1667,14 +1743,14 @@ public class MainActivity extends Activity {
         TextView title = ui.display("Gowtham", 36, ui.accent);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, ui.dp(22), 0, 0);
-        title.setShadowLayer(ui.dp(12), 0, 0, 0x66FF9A00);
+        title.setShadowLayer(ui.dp(12), 0, 0, ui.th.glowAt(0x66));
         goldLetters(title);
         titleView = title;
         page.addView(title);
-        TextView om = ui.text("ఓం నమో వేంకటేశాయ", 14, 0xE6FFD25E, true);
+        TextView om = ui.text("ఓం నమో వేంకటేశాయ", 14, ui.th.omText(), true);
         om.setGravity(Gravity.CENTER);
         om.setLetterSpacing(0.04f);
-        om.setShadowLayer(ui.dp(6), 0, 0, 0x99FF9A00);
+        om.setShadowLayer(ui.dp(6), 0, 0, ui.th.glowAt(0x99));
         page.addView(om);
         TextView sub = ui.text("🔒 Sign in to use the app", 15, ui.text2, false);
         sub.setGravity(Gravity.CENTER);

@@ -22,36 +22,59 @@ import java.util.List;
 import java.util.function.IntConsumer;
 
 /**
- * The app screen's look, in one place: black and saffron gold (the temple's gold) - near-black
- * pages, softly lit dark cards with big round corners, gold pills and switches, and a raised
- * gold card for what matters most. The pieces every screen is built from: titled card sections,
- * rows with a round icon, switches, a segmented control, a pick-one list and pill buttons. (The
- * round buttons over the TTD page keep their own look: {@link Glass}.)
+ * The app screen's look, in one place, in the colour theme chosen ({@link Theme}: Temple Gold -
+ * black and saffron gold - unless another is picked): dark (or, in Sandal Light, cream) pages,
+ * softly lit cards with big round corners, accent pills and switches, and a raised accent card
+ * for what matters most. The pieces every screen is built from: titled card sections, rows with
+ * a round icon, switches, a segmented control, a pick-one list and pill buttons. (The round
+ * buttons over the TTD page keep their own look: {@link Glass}.)
  */
 final class Ui {
 
     final Context c;
-    /** Always dark: black and gold. */
-    final boolean dark = true;
+    /** The colour theme chosen (⚙ Settings → 🎨 Colour theme). */
+    final Theme th;
+    /** A dark screen (all but Sandal Light). */
+    final boolean dark;
     final float density;
 
     /** The page behind the cards, the cards, the thin lines between rows. */
-    final int bg = 0xFF0B0B0E, card = 0xFF17171C, line = 0xFF26262D;
+    final int bg, card, line;
     /** Main text, secondary text. */
-    final int text = 0xFFF5F5F7, text2 = 0xFF9C9CA6;
-    /** The accent (saffron gold), its soft tint, and the boxes you type in. */
-    final int accent = 0xFFFFB81C, accentSoft = 0x24FFB81C, field = 0xFF1F1F26;
-    final int green = 0xFF32D74B, red = 0xFFFF453A, orange = 0xFFFF9F0A;
-    /** Gold's light top and deep bottom (gradients), the layer under a raised gold card, text on gold. */
-    final int goldLight = 0xFFFFD25E, goldDeep = 0xFFF59E00, goldUnder = 0xFF9C5A00, onGold = 0xFF17130A;
-    /** The white card (and the layer under it), and text on it. */
-    final int paper = 0xFFF7F7F9, paperUnder = 0xFF8E8E96, onPaper = 0xFF141418;
-    /** The page's wash: black, a breath of warm grey, black. */
-    final int[] wash = {0xFF0B0B0E, 0xFF15141A, 0xFF0B0B0E};
+    final int text, text2;
+    /** The accent for words and thin lines, its soft tint (a chosen tile's fill), and the boxes you type in. */
+    final int accent, accentSoft, field;
+    final int green, red, orange;
+    /**
+     * The accent as a fill ("gold" in Temple Gold): its light top, middle and deep bottom
+     * (gradients), the layer under a raised accent card, and letters on it.
+     */
+    final int goldLight, goldMid, goldDeep, goldUnder, onGold;
+    /** The page's wash: the page, a breath lighter in the middle, the page. */
+    final int[] wash;
 
     Ui(Context c) {
         this.c = c;
         density = c.getResources().getDisplayMetrics().density;
+        th = Theme.of(c);
+        dark = th.dark;
+        bg = th.bg;
+        card = th.card;
+        line = th.line;
+        text = th.text;
+        text2 = th.text2;
+        accent = th.accentText();
+        accentSoft = th.accentAt(0x24);
+        field = th.field;
+        green = th.green;
+        red = th.red;
+        orange = th.orange;
+        goldLight = th.accentLight;
+        goldMid = th.accent;
+        goldDeep = th.accentDeep;
+        goldUnder = th.accentUnder;
+        onGold = th.onAccent;
+        wash = new int[] {th.bg, th.washMid, th.bg};
     }
 
     int dp(float v) {
@@ -95,9 +118,9 @@ final class Ui {
         return g;
     }
 
-    /** A vertical gold gradient, rounded. */
+    /** A vertical accent ("gold") gradient, rounded. */
     GradientDrawable gold(float radiusDp) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {goldLight, accent, goldDeep});
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {goldLight, goldMid, goldDeep});
         g.setCornerRadius(dp(radiusDp));
         return g;
     }
@@ -141,7 +164,7 @@ final class Ui {
 
     /** {@code content} that ripples when pressed (clipped to the same rounded shape). */
     Drawable pressable(int colour, float radiusDp) {
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFB81C), round(colour, radiusDp), round(Color.WHITE, radiusDp));
+        return new RippleDrawable(ColorStateList.valueOf(th.accentAt(0x33)), round(colour, radiusDp), round(Color.WHITE, radiusDp));
     }
 
     /** {@code d} that ripples when pressed. */
@@ -151,7 +174,7 @@ final class Ui {
 
     /** Only a ripple when pressed, nothing drawn at rest (a row inside a rounded card keeps the card's corners). */
     Drawable rippleOnly() {
-        return new RippleDrawable(ColorStateList.valueOf(0x26FFB81C), null, new android.graphics.drawable.ColorDrawable(Color.WHITE));
+        return new RippleDrawable(ColorStateList.valueOf(th.accentAt(0x26)), null, new android.graphics.drawable.ColorDrawable(Color.WHITE));
     }
 
     // ---- cards and sections --------------------------------------------------------------
@@ -173,7 +196,7 @@ final class Ui {
             t.setPadding(dp(7), 0, dp(10), 0);
             head.addView(t);
             View rule = new View(c);
-            rule.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0x73FFB81C, 0x00FFB81C}));
+            rule.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {Theme.a(0x73, accent), Theme.a(0, accent)}));
             head.addView(rule, new LinearLayout.LayoutParams(0, Math.max(1, dp(1)), 1));
             box.addView(head);
         }
@@ -207,7 +230,7 @@ final class Ui {
     LinearLayout cardBox() {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(edged(0xFF1D1C23, 0xFF141418, 22));
+        card.setBackground(edged(th.cardTop, th.cardBottom, 22));
         card.setClipToOutline(true);
         return card;
     }
@@ -217,7 +240,7 @@ final class Ui {
      * top, fading down the sides (the gold catching the light).
      */
     LayerDrawable edged(int top, int bottom, float radiusDp) {
-        return edged(top, bottom, radiusDp, 0x99FFC94D);
+        return edged(top, bottom, radiusDp, th.rim());
     }
 
     /** The same, its edge in {@code rim} (bright along the top, fading down the sides). */
@@ -347,7 +370,7 @@ final class Ui {
 
     /** "›" at a row's end (it opens something). */
     TextView chevron() {
-        return text("›", 22, 0xFF5A5A62, false);
+        return text("›", 22, th.chevron(), false);
     }
 
     /** A value at a row's end ("Fastest", "On"). */
@@ -362,7 +385,7 @@ final class Ui {
         int[][] states = {{android.R.attr.state_checked}, {}};
         GradientDrawable track = new GradientDrawable();
         track.setCornerRadius(dp(14));
-        track.setColor(new ColorStateList(states, new int[] {accent, 0xFF3A3A42}));
+        track.setColor(new ColorStateList(states, new int[] {goldMid, th.switchOff()}));
         track.setSize(dp(50), dp(28));
         GradientDrawable knob = new GradientDrawable();
         knob.setShape(GradientDrawable.OVAL);
@@ -480,8 +503,8 @@ final class Ui {
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
         b.setPadding(dp(16), dp(10), dp(16), dp(10));
-        GradientDrawable g = round(0xFF201F25, 22);
-        g.setStroke(Math.max(1, dp(1)), 0x66FFB81C);
+        GradientDrawable g = round(th.chip, 22);
+        g.setStroke(Math.max(1, dp(1)), Theme.a(dark ? 0x66 : 0x99, accent));
         b.setBackground(pressable(g, 22));
         return pressScale(b);
     }
@@ -490,8 +513,8 @@ final class Ui {
     TextView destructive(String label) {
         TextView b = tonal(label);
         b.setTextColor(red);
-        GradientDrawable g = round(0xFF241717, 22);
-        g.setStroke(Math.max(1, dp(1)), 0x66FF453A);
+        GradientDrawable g = round(Theme.mix(th.chip, red, dark ? 0.08f : 0.06f), 22);
+        g.setStroke(Math.max(1, dp(1)), Theme.a(0x66, red));
         b.setBackground(pressable(g, 22));
         return b;
     }

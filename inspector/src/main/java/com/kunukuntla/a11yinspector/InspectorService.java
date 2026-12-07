@@ -314,51 +314,14 @@ public class InspectorService extends AccessibilityService {
         buttonParams.x = dp(12);
         buttonParams.y = dp(160);
 
-        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
-        float[] down = new float[2];
-        int[] start = new int[2];
-        boolean[] dragged = {false}, longDone = {false};
-        Runnable onLong = () -> {
-            longDone[0] = true;
-            if (!locked()) scan(true);
-        };
-        button.setOnTouchListener((v, e) -> {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    down[0] = e.getRawX();
-                    down[1] = e.getRawY();
-                    start[0] = buttonParams.x;
-                    start[1] = buttonParams.y;
-                    dragged[0] = false;
-                    longDone[0] = false;
-                    v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start();
-                    handler.postDelayed(onLong, ViewConfiguration.getLongPressTimeout());
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
-                    if (!dragged[0] && Math.hypot(dx, dy) > slop) {
-                        dragged[0] = true;
-                        handler.removeCallbacks(onLong);
-                    }
-                    if (dragged[0]) {
-                        buttonParams.x = start[0] + (int) dx;
-                        buttonParams.y = start[1] + (int) dy;
-                        windowManager.updateViewLayout(button, buttonParams);
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
-                    handler.removeCallbacks(onLong);
-                    if (!dragged[0] && !longDone[0] && !locked()) Safe.run("🔍 Scan", () -> scan(false));
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
-                    handler.removeCallbacks(onLong);
-                    return true;
-                default:
-                    return false;
-            }
-        });
+        button.setOnTouchListener(new RoundTouch("🔍 Scan", handler, ViewConfiguration.get(this).getScaledTouchSlop(),
+                mover(button, buttonParams),
+                () -> {
+                    if (!locked()) Safe.run("🔍 Scan", () -> scan(false));
+                },
+                () -> {
+                    if (!locked()) scan(true);
+                }, true, null));
         windowManager.addView(button, buttonParams);
         showTickButton();
         showPageBadge();
@@ -2369,55 +2332,45 @@ public class InspectorService extends AccessibilityService {
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = dp(12);
         lp.y = dp(yDp);
-        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
-        float[] down = new float[2];
-        int[] start = new int[2];
-        boolean[] dragged = {false}, longDone = {false};
-        Runnable longPress = () -> {
-            longDone[0] = true;
-            if (onLong != null && !locked() && !adminStopped()) onLong.onClick(b);
-        };
-        b.setOnTouchListener((v, e) -> {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    down[0] = e.getRawX();
-                    down[1] = e.getRawY();
-                    start[0] = lp.x;
-                    start[1] = lp.y;
-                    dragged[0] = false;
-                    longDone[0] = false;
-                    v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start();
-                    if (onLong != null) handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
-                    if (!dragged[0] && Math.hypot(dx, dy) > slop) {
-                        dragged[0] = true;
-                        handler.removeCallbacks(longPress);
-                    }
-                    if (dragged[0]) {
-                        lp.x = start[0] + (int) dx;
-                        lp.y = start[1] + (int) dy;
-                        windowManager.updateViewLayout(b, lp);
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
-                    handler.removeCallbacks(longPress);
-                    if (!dragged[0] && !longDone[0] && !locked() && !adminStopped()) {
-                        Safe.run(label.replace('\n', ' '), () -> onTap.onClick(v));
-                    }
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
-                    handler.removeCallbacks(longPress);
-                    return true;
-                default:
-                    return true;
-            }
-        });
+        String name = label.replace('\n', ' ');
+        // 🗑 deletes people: a press the phone called off is never taken as a tap for it.
+        boolean deletes = label.contains("Delete");
+        b.setOnTouchListener(new RoundTouch(name, handler, ViewConfiguration.get(this).getScaledTouchSlop(), mover(b, lp),
+                () -> {
+                    if (!locked() && !adminStopped()) Safe.run(name, () -> onTap.onClick(b));
+                },
+                onLong == null ? null : () -> {
+                    if (!locked() && !adminStopped()) onLong.onClick(b);
+                },
+                !deletes, () -> Toast.makeText(this, name + ": the phone called that press off - tap again", Toast.LENGTH_SHORT).show()));
         windowManager.addView(b, lp);
         return b;
+    }
+
+    /** A round button's window, moved as it is dragged. */
+    private RoundTouch.Mover mover(View b, WindowManager.LayoutParams lp) {
+        return new RoundTouch.Mover() {
+            @Override
+            public void moveTo(int x, int y) {
+                lp.x = x;
+                lp.y = y;
+                try {
+                    windowManager.updateViewLayout(b, lp);
+                } catch (RuntimeException ignored) {
+                    // the button was taken off meanwhile
+                }
+            }
+
+            @Override
+            public int x() {
+                return lp.x;
+            }
+
+            @Override
+            public int y() {
+                return lp.y;
+            }
+        };
     }
 
     /** Asks for the dropdown option, the date and the radio button, then fills the page. */
