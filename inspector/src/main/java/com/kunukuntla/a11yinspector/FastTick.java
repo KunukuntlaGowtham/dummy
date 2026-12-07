@@ -271,101 +271,6 @@ final class FastTick {
             Toast.makeText(service, "⚡ This is " + k.title() + " - ⚡ ticks on page 3 only", Toast.LENGTH_SHORT).show();
             return;
         }
-        begin(service, b, burst, null, 0);
-    }
-
-    /**
-     * Page 3 reached with 🤖 Auto on, or ▶ Go / 📅 Book past page 2 (⚙ Settings → Auto flow: what
-     * ticks page 3 by itself): ⚡ starts by itself - box by box, or ⚡⚡ all at once for
-     * {@code burst} - just as a tap on that button starts it (everything else stopped, 🤖 Auto
-     * resting until page 1 or 2, its count on the button: a tap on it stops it), with the same
-     * finish - once page 3's rows are all drawn ({@link #rowsDrawn}). The caller has made sure this
-     * is page 3 and nothing else runs; {@code wanted} says whether it is still wanted when the rows
-     * are in (🤖 Auto still on, ▶ Go not stopped). False when ⚡ can't start (signed out, the admin
-     * turned it off, its buttons not up yet): then ☑ Tick starts, as before.
-     */
-    static boolean autoStart(AccessibilityService service, boolean burst, java.util.function.BooleanSupplier wanted) {
-        if (shown == null || shown.service != service) return false;
-        if (busy()) return true; // ticking already (or about to)
-        if (!Auth.signedIn(service) || License.stopped(service) || License.buttonOff(service, "fast")) return false;
-        TextView b = burst && allButton != null ? allButton : button;
-        if (b == null) return false;
-        TextView was = active;
-        active = b;
-        lastCount = "";
-        if (was != null && was != b) was.setText(idle(was));
-        b.setText("■\nStop"); // a tap now: not started
-        rowsDrawn(service, b, burst, -1, SystemClock.uptimeMillis() + ROWS_WAIT_MS, wanted);
-        return true;
-    }
-
-    /** Up to this long for page 3's rows to be all drawn before ⚡ starts by itself; read again this often. */
-    private static final long ROWS_WAIT_MS = 3000, ROWS_LOOK_MS = 250;
-
-    /**
-     * ⚡ by itself starts once page 3's rows are all drawn. The page draws them one after another,
-     * and ⚡ reads its boxes once as it starts: a row not there yet would never be ticked - and
-     * would then be deleted as not added. So the boxes are read until their number (and how many
-     * of them can be ticked) holds from one read to the next, 0.25 s later (3 s at most); the last
-     * read is the one ⚡ starts from (not read a third time). A tap on ⚡ or ⚡⚡ meanwhile: not
-     * started. Page 1, 2 or 4 by then, 🤖 Auto turned off, ▶ Go stopped, the admin's stop: not
-     * started either.
-     */
-    private static void rowsDrawn(AccessibilityService service, TextView b, boolean burst, int before, long until,
-                                  java.util.function.BooleanSupplier wanted) {
-        starting = null;
-        if (!InspectorService.alive || shown == null || shown.service != service || !wanted.getAsBoolean()
-                || !Auth.signedIn(service) || License.stopped(service) || License.buttonOff(service, "fast")) {
-            b.setText(idle(b));
-            return;
-        }
-        long t0 = SystemClock.uptimeMillis();
-        List<AccessibilityNodeInfo> boxes = new ArrayList<>();
-        int on = 0;
-        PageKind.Kind k;
-        try {
-            List<AccessibilityNodeInfo> all = Page.nodes(service);
-            for (AccessibilityNodeInfo n : all) {
-                if (!Page.isCheckbox(n)) continue;
-                boxes.add(n);
-                if (n.isEnabled()) on++;
-            }
-            k = PageKind.decide(PageKind.read(all));
-        } catch (RuntimeException e) {
-            boxes.clear();
-            on = 0;
-            k = PageKind.Kind.OTHER;
-        }
-        long readMs = SystemClock.uptimeMillis() - t0;
-        if (k == PageKind.Kind.CALENDAR || k == PageKind.Kind.SEVAK_LIST || k == PageKind.Kind.CONFIRM) {
-            b.setText(idle(b)); // not page 3 any more: nothing started
-            Toast.makeText(service, "⚡ Not started by itself - this is " + k.title(), Toast.LENGTH_SHORT).show();
-            return;
-        }
-        // The rows, and how many of their boxes can be ticked yet (a box the page switches on a
-        // moment later would be left alone): the same in two reads running - all drawn.
-        int seen = boxes.size() * 1000 + on;
-        boolean late = SystemClock.uptimeMillis() >= until;
-        if (late && boxes.isEmpty()) {
-            b.setText(idle(b)); // no rows came: nothing started (nothing else stopped either)
-            Toast.makeText(service, "⚡ Not started by itself - no rows on page 3", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (!boxes.isEmpty() && seen == before || late) {
-            begin(service, b, burst, boxes, readMs);
-            return;
-        }
-        starting = () -> rowsDrawn(service, b, burst, seen, until, wanted);
-        ui().postDelayed(starting, ROWS_LOOK_MS);
-    }
-
-    /**
-     * ⚡ ({@code burst}: ⚡⚡) starts from {@code b}: tapped ({@code readBoxes} null), or by itself on
-     * page 3 from the boxes just read ({@code readBoxes}, read in {@code readMs}).
-     */
-    private static void begin(AccessibilityService service, TextView b, boolean burst,
-                              List<AccessibilityNodeInfo> readBoxes, long readMs) {
-        boolean byItself = readBoxes != null;
         // This run's count goes on the button tapped; the other one shows its own name again.
         TextView was = active;
         active = b;
@@ -376,23 +281,17 @@ final class FastTick {
         InspectorService s = service instanceof InspectorService ? (InspectorService) service : null;
         boolean autoWasOwed = s != null && s.fastOwesAuto();
         boolean stopped = s != null && s.stopAllForFast();
-        if (byItself) {
-            // Nothing was running (the caller looked): at once, no pause for the page to be let go of.
-            boolean autoOff = s != null && s.fastOwesAuto() && !autoWasOwed;
-            Toast.makeText(service, "🤖 Page 3: " + (burst ? "⚡⚡ all at once" : "⚡ Fast") + " started by itself"
-                    + (autoOff ? " - 🤖 Auto rests until page 1 or 2" : ""), Toast.LENGTH_SHORT).show();
-            shown.start(burst, readBoxes, readMs);
-        } else if (stopped) {
+        if (stopped) {
             boolean autoOff = s.fastOwesAuto() && !autoWasOwed;
             Toast.makeText(service, "⚡ Everything else stopped" + (autoOff ? " - 🤖 Auto off until page 1 or 2" : "")
                     + (burst ? " - all at once starting" : " - Fast tick starting"), Toast.LENGTH_SHORT).show();
             starting = () -> {
                 starting = null;
-                if (!shown.isRunning()) shown.start(burst, null, 0);
+                if (!shown.isRunning()) shown.start(burst);
             };
-            ui().postDelayed(starting, 300);
+            h.postDelayed(starting, 300);
         } else {
-            shown.start(burst, null, 0);
+            shown.start(burst);
         }
     }
 
@@ -521,13 +420,8 @@ final class FastTick {
     /** Of those, the ones that have read ☑ (not read again; never clicked again). */
     private final java.util.Set<Integer> burstOn = new java.util.HashSet<>();
 
-    /**
-     * {@code readBoxes}: started by itself on page 3 (🤖 Auto / ▶ Go) from the page's boxes just
-     * read (in {@code readMs}) - not read again; null: tapped, the page is read now.
-     */
-    void start(boolean burst, List<AccessibilityNodeInfo> readBoxes, long readMs) {
+    void start(boolean burst) {
         if (running) return;
-        boolean byItself = readBoxes != null;
         this.burst = burst;
         stopWatch();
         autoBackGen++; // looked for again when this run (and its look at page 3) ends
@@ -544,18 +438,11 @@ final class FastTick {
         pass = 1;
         log(burst ? "⚡ Fast tick ALL AT ONCE (⚡⚡ All, or a long press on ⚡): every empty box clicked straight after the other, then all checked"
                 : "⚡ Fast tick: every empty box, one after another - pop-ups are left for you to clear");
-        if (byItself) log("started by itself on page 3 (🤖 Auto, or ▶ Go / 📅 Book past page 2), its rows all drawn");
         burstClicked.clear();
         burstOn.clear();
-        List<AccessibilityNodeInfo> boxes;
-        if (readBoxes != null) {
-            boxes = readBoxes;
-            pageReadMs = readMs;
-        } else {
-            long readAt = SystemClock.uptimeMillis();
-            boxes = boxes();
-            pageReadMs = SystemClock.uptimeMillis() - readAt;
-        }
+        long readAt = SystemClock.uptimeMillis();
+        List<AccessibilityNodeInfo> boxes = boxes();
+        pageReadMs = SystemClock.uptimeMillis() - readAt;
         cached = boxes;
         slowestTick = 0;
         tickWait = Pace.tickWait(pageReadMs, 0);
