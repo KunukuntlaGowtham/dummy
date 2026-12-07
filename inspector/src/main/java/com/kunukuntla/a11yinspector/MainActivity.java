@@ -1027,12 +1027,15 @@ public class MainActivity extends Activity {
         s.addView(ui.group("🤖 Auto flow · pages 3 and 4",
                 ui.switchRow(sp, "auto_start_page3", true, "☑", 0x6A2C91, "Start Tick by itself on page 3",
                         "Off: you start Tick"),
+                ui.switchRow(sp, InspectorService.FAST_BY_ITSELF, false, "⚡", 0xEF6C00, "Start ⚡ Fast by itself on page 3",
+                        "Instead of Tick: ⚡ with all its automation - pop-ups cleared, Continue, Confirm, or back to delete"),
                 ui.switchRow(sp, "auto_delete_missed", false, "🗑", 0xC62828, "After every Tick, delete the rows not ticked",
                         "Back to page 1, delete them, try once more"),
                 ui.switchRow(sp, "delete_name_check", true, "🔎", 0x455A64, "Delete checks each name",
                         "Off: deletes by number only - careful"),
                 ui.row("✅", 0x2E7D32, "Page 4", "Confirm is pressed the moment it shows", null, null)));
-        s.addView(ui.footnote("The 🤖 button turns the Auto flow on and off."));
+        s.addView(ui.footnote("The 🤖 button turns the Auto flow on and off. With ⚡ Fast checked, page 3 is ticked by ⚡ "
+                + "- in 🧪 test mode still by Tick (a test never books)."));
 
         s.addView(ui.group("🗑 Delete list · this booking only", deleteList()));
         s.addView(ui.group("🧪 Test mode", testMode(sp)));
@@ -1584,7 +1587,7 @@ public class MainActivity extends Activity {
                 "FULLY AUTOMATIC from the page you're on - page 1: Continue, page 2: fills it, page 3: Tick (missed rows: back, delete, forward), page 4: Confirm. While it runs (■ Stop): tap to stop; do a step by hand, tap ▶ Go to go on",
                 "the same form as 📅 Book"));
         buttons.addView(buttonHelp(0x37474F, "🤖", "Auto", "any page",
-                "Auto on (solid gold): reaching page 3 starts Tick by itself - the same automatic trip as a long-pressed Tick (rows not added: back, delete, forward), then Continue → Confirm. Off: nothing starts by itself",
+                "Auto on (solid gold): reaching page 3 starts Tick by itself (or ⚡ Fast: ⚙ Settings) - the same automatic trip as a long-pressed Tick (rows not added: back, delete, forward), then Continue → Confirm. Off: nothing starts by itself",
                 "\"this page is page 1\" (locked) - pages 2, 3, 4 follow in order, and Back never goes past page 1"));
         buttons.addView(buttonHelp(0x455A64, "📋", "Report", "any page",
                 "the last run's result; tap again to close. The full reports are in this app's 📋 Report tab",

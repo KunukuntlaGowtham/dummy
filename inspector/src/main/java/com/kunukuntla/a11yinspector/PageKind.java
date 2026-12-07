@@ -149,8 +149,12 @@ final class PageKind {
 
     /** Reads the page in front now. */
     static Facts read(AccessibilityService service) {
+        return read(Page.nodes(service));
+    }
+
+    /** The same, from the page as just read ({@link Page#nodes}). */
+    static Facts read(List<AccessibilityNodeInfo> nodes) {
         Facts f = new Facts();
-        List<AccessibilityNodeInfo> nodes = Page.nodes(service);
         for (AccessibilityNodeInfo n : nodes) {
             if (f.pkg.isEmpty() && n.getPackageName() != null) f.pkg = n.getPackageName().toString();
             String cls = String.valueOf(n.getClassName());
