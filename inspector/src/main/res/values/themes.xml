@@ -11,4 +11,14 @@
         <item name="android:statusBarColor">#0B0B0E</item>
         <item name="android:navigationBarColor">#0B0B0E</item>
     </style>
+    <!-- Sandal Light (⚙ Settings → 🎨 Colour theme): a cream window, light dialogs (the date picker). -->
+    <color name="gowtham_sandal">#F7F0E3</color>
+    <style name="GowthamLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/gowtham_sandal</item>
+        <item name="android:colorAccent">#B85A00</item>
+        <item name="android:colorPrimary">#F7F0E3</item>
+        <item name="android:colorPrimaryDark">#F7F0E3</item>
+        <item name="android:statusBarColor">#F7F0E3</item>
+        <item name="android:navigationBarColor">#F7F0E3</item>
+    </style>
 </resources>

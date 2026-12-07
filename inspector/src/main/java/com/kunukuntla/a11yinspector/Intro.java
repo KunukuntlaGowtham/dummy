@@ -172,7 +172,7 @@ final class Intro {
         stage.addView(reveal, new FrameLayout.LayoutParams(Math.round(stageSize * 0.81f), Math.round(stageSize * 0.94f), Gravity.CENTER));
         column.addView(stage, new LinearLayout.LayoutParams(stageSize, stageSize));
 
-        TextView title = ui.display("Gowtham", 42, ui.accent);
+        TextView title = ui.display("Gowtham", 42, Theme.GOLD.accent); // the darshan stays gold, whatever the theme
         title.setGravity(Gravity.CENTER);
         title.setShadowLayer(ui.dp(14), 0, 0, 0x99FFB81C);
         title.setAlpha(0f);
@@ -480,7 +480,7 @@ final class Intro {
     private static Animator shine(TextView title, Ui ui) {
         float w = Math.max(1, title.getWidth());
         LinearGradient g = new LinearGradient(0, 0, w * 0.35f, 0,
-                new int[] {ui.accent, 0xFFFFF4D2, ui.accent}, new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+                new int[] {Theme.GOLD.accent, 0xFFFFF4D2, Theme.GOLD.accent}, new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
         Matrix m = new Matrix();
         title.getPaint().setShader(g);
         ValueAnimator run = ValueAnimator.ofFloat(-w * 0.4f, w * 1.05f);
