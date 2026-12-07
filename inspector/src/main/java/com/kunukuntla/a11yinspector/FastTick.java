@@ -23,8 +23,9 @@ import java.util.List;
 /**
  * ⚡ Fast tick: ticks every empty checkbox one after another WITHOUT clearing pop-ups - you
  * clear them yourself. Each box is clicked through accessibility (works behind a pop-up and
- * off screen), then read until it shows ☑; if it doesn't, its label is clicked once. A box
- * that never showed ☑ is tried again in up to 2 more passes. A box that showed ☑ once is never
+ * off screen), then read until it shows ☑ (0.5 s - longer on a slower phone, {@link Pace}); if
+ * it doesn't, its label is clicked once. A box that never showed ☑ is tried again in up to 2
+ * more passes. A box that showed ☑ once is never
  * clicked again (a second click would untick it, and a row the page refuses unticks itself).
  * Nothing else is done: no pop-up clearing, no Continue, no delete list.
  *
@@ -42,8 +43,7 @@ final class FastTick {
         }
     }
 
-    private static final long WAIT_MS = 500;   // per click, for the box to read ☑
-    private static final long LOOK_MS = 15;    // how often it is read meanwhile (only the box: cheap)
+    private static final long LOOK_MS = 15;    // how often a clicked box is read meanwhile (only the box: cheap)
     private static final int PASSES = 3;       // first pass + 2 more for boxes that didn't tick
 
     private final AccessibilityService service;
@@ -63,6 +63,12 @@ final class FastTick {
     private int pass, boxesAtStart, alreadyTicked, toTick, tickedCount;
     /** ⚙ Settings "⚡ speed": a pause before each next box (0 = fastest). */
     private long gapMs;
+    /**
+     * How long a clicked box is waited for to read ☑ before its label is clicked: 0.5 s - longer
+     * on a slower phone ({@link Pace#tickWait}), from how long the page took to read at the start
+     * and the slowest box click that ticked so far.
+     */
+    private long tickWait = Pace.WAIT_MS, pageReadMs, slowestTick;
 
     /** The speeds to choose from in ⚙ Settings: their pause before each next box, and their names. */
     static final long[] GAPS = {0, 100, 250, 500};
@@ -411,8 +417,8 @@ final class FastTick {
     private boolean burst;
     /** The boxes the burst clicked, checked together once it is done. */
     private final List<Integer> burstClicked = new ArrayList<>();
-    /** Up to this long after the burst for its boxes to read ☑ (the page takes them one by one). */
-    private static final long BURST_WAIT_MS = 2000;
+    /** Of those, the ones that have read ☑ (not read again; never clicked again). */
+    private final java.util.Set<Integer> burstOn = new java.util.HashSet<>();
 
     void start(boolean burst) {
         if (running) return;
@@ -433,8 +439,13 @@ final class FastTick {
         log(burst ? "⚡ Fast tick ALL AT ONCE (⚡⚡ All, or a long press on ⚡): every empty box clicked straight after the other, then all checked"
                 : "⚡ Fast tick: every empty box, one after another - pop-ups are left for you to clear");
         burstClicked.clear();
+        burstOn.clear();
+        long readAt = SystemClock.uptimeMillis();
         List<AccessibilityNodeInfo> boxes = boxes();
+        pageReadMs = SystemClock.uptimeMillis() - readAt;
         cached = boxes;
+        slowestTick = 0;
+        tickWait = Pace.tickWait(pageReadMs, 0);
         gapMs = service.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getLong("fast_gap_ms", 0);
         if (gapMs > 0) log("⚙ speed: " + gapMs + " ms pause before each next box");
         boxesAtStart = boxes.size();
@@ -452,7 +463,10 @@ final class FastTick {
             todo.add(i);
         }
         log("page read: " + boxesAtStart + " checkbox(es), " + todo.size() + " to tick"
-                + (alreadyTicked > 0 ? ", " + alreadyTicked + " already ☑" : ""));
+                + (alreadyTicked > 0 ? ", " + alreadyTicked + " already ☑" : "") + " (read in " + pageReadMs + " ms)");
+        if (tickWait > Pace.WAIT_MS) {
+            log("a slower phone: a box is waited for up to " + tickWait + " ms to read ☑ before its label is clicked");
+        }
         toTick = todo.size();
         listener.progress(0, toTick);
         if (boxesAtStart == 0) {
@@ -498,32 +512,44 @@ final class FastTick {
      * page) goes to the red box and the saved delete list, the same way ☑ Tick and 👁 Watch
      * note them - 🗑 Delete then deletes them as before. The look ends when page 3 is left
      * (no checkboxes any more), after 5 minutes, when 🗑 Delete / ☑ Tick runs, or at the next ⚡.
+     * On a slower phone the looks are further apart (each reads the whole page: {@link Pace#lookEvery}).
      */
-    private static final long WATCH_EVERY_MS = 500;
     private static final long WATCH_FOR_MS = 5 * 60 * 1000;
     private int watchGen;
     private long watchUntil;
     private int noBoxLooks;
+    /** The look at page 3 after a run is on. */
+    private boolean lookOn;
+
+    /** ⚡'s look at page 3 after its run is on: it fills the red box (👁 Watch stands aside meanwhile). */
+    static boolean looking() {
+        return shown != null && shown.lookOn;
+    }
 
     private void startWatch() {
         watchGen++;
         watchUntil = SystemClock.uptimeMillis() + WATCH_FOR_MS;
         noBoxLooks = 0;
+        lookOn = true;
         watchLook(watchGen);
     }
 
     private void stopWatch() {
         watchGen++;
+        lookOn = false;
     }
 
     private void watchLook(int g) {
         if (g != watchGen || running) return;
-        if (!(service instanceof InspectorService)) return;
-        if (!watchOnce(g)) startAutoBack(); // the look at page 3 ended
+        if (!(service instanceof InspectorService) || !watchOnce(g)) {
+            lookOn = false;
+            startAutoBack(); // the look at page 3 ended
+        }
     }
 
     /** One look; false when the look at page 3 ends. */
     private boolean watchOnce(int g) {
+        long t0 = SystemClock.uptimeMillis();
         List<String> rows = new ArrayList<>();
         int i = 0;
         for (AccessibilityNodeInfo n : Page.nodes(service)) {
@@ -538,8 +564,9 @@ final class FastTick {
             noBoxLooks = 0;
             if (!((InspectorService) service).fastRows(rows)) return false; // Delete / Tick took over, or not page 3
         }
-        if (SystemClock.uptimeMillis() >= watchUntil) return false;
-        handler.postDelayed(() -> watchLook(g), WATCH_EVERY_MS);
+        long now = SystemClock.uptimeMillis();
+        if (now >= watchUntil) return false;
+        handler.postDelayed(() -> watchLook(g), Pace.lookEvery(now - t0));
         return true;
     }
 
@@ -605,7 +632,9 @@ final class FastTick {
         boolean sent = n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         log("row " + row + ": box clicked" + (sent ? "" : " (the page didn't take the click)")
                 + (n.isVisibleToUser() ? "" : " (off screen)"));
-        waitTicked(idx, t0 + WAIT_MS, on -> {
+        // Waited for longer on a slower phone: there a ☑ can come after 0.5 s, and a label click
+        // on a box still ticking would untick it (the row would end up on the delete list).
+        waitTicked(idx, t0 + tickWait, on -> {
             if (on) {
                 ticked(idx, t0, "box click");
                 return;
@@ -625,7 +654,7 @@ final class FastTick {
             }
             label.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             log("row " + row + ": the box click didn't tick it - its label clicked once");
-            waitTicked(idx, SystemClock.uptimeMillis() + WAIT_MS, byLabel -> {
+            waitTicked(idx, SystemClock.uptimeMillis() + tickWait, byLabel -> {
                 if (byLabel) {
                     ticked(idx, t0, "label click");
                 } else {
@@ -641,15 +670,29 @@ final class FastTick {
         done.add(idx);
         tickedCount++; // only boxes this run ticked (not ones found ☑ already)
         listener.progress(Math.min(tickedCount, toTick), toTick);
-        log("row " + (idx + 1) + ": ticked ✓ by a " + how + " (" + (SystemClock.uptimeMillis() - t0) + " ms)");
+        long took = SystemClock.uptimeMillis() - t0;
+        log("row " + (idx + 1) + ": ticked ✓ by a " + how + " (" + took + " ms)");
+        if (how.startsWith("box click")) slower(took);
         later(this::nextBox, gapMs);
+    }
+
+    /** A box click took {@code took} ms to read ☑: on a slower phone the wait before a label click grows to match. */
+    private void slower(long took) {
+        if (took <= slowestTick) return;
+        slowestTick = took;
+        long w = Pace.tickWait(pageReadMs, slowestTick);
+        if (w <= tickWait) return;
+        tickWait = w;
+        log("the page is slow to show a tick (" + took + " ms): a box is now waited for up to " + w
+                + " ms before its label is clicked");
     }
 
     /** The burst: each empty box clicked, the next one straight after (⚙ speed's pause only). */
     private void burstNext() {
         if (todo.isEmpty()) {
             log("all " + burstClicked.size() + " clicked - waiting for them to read ☑");
-            burstCheck(SystemClock.uptimeMillis());
+            long now = SystemClock.uptimeMillis();
+            burstCheck(now, now);
             return;
         }
         int idx = todo.remove(0);
@@ -668,30 +711,41 @@ final class FastTick {
         later(this::burstNext, gapMs);
     }
 
-    /** Every clicked box read until all are ☑ (or 2 s): those that never were go to the careful pass. */
-    private void burstCheck(long since) {
-        int on = 0;
+    /**
+     * The clicked boxes read until all are ☑ - waited for while more keep reading ☑ (the page takes
+     * them one by one: slowly on a slower phone, and a box still ticking must not be clicked again -
+     * that would untick it), until none has for 2 s ({@link Pace#burstQuiet}), 15 s at most. A box
+     * that read ☑ is not read again and never clicked again; those that never did go to the careful pass.
+     */
+    private void burstCheck(long since, long lastGain) {
+        long now = SystemClock.uptimeMillis();
         for (int idx : burstClicked) {
+            if (burstOn.contains(idx)) continue;
             AccessibilityNodeInfo n = boxAt(idx);
-            if (n != null && n.isChecked()) on++;
+            if (n != null && n.isChecked()) {
+                burstOn.add(idx);
+                lastGain = now;
+            }
         }
+        int on = burstOn.size();
         listener.progress(Math.min(on, toTick), toTick);
-        if (on < burstClicked.size() && SystemClock.uptimeMillis() - since < BURST_WAIT_MS) {
-            later(() -> burstCheck(since), 60);
+        if (on < burstClicked.size() && now - lastGain < Pace.burstQuiet(tickWait) && now - since < Pace.BURST_MAX_MS) {
+            long gain = lastGain;
+            later(() -> burstCheck(since, gain), 60);
             return;
         }
         for (int idx : burstClicked) {
-            AccessibilityNodeInfo n = boxAt(idx);
-            if (n != null && n.isChecked()) {
+            if (burstOn.contains(idx)) {
                 done.add(idx);
                 tickedCount++;
             } else {
                 missed.add(idx);
             }
         }
-        log("checked after " + (SystemClock.uptimeMillis() - since) + " ms: " + on + " of " + burstClicked.size()
+        log("checked after " + (now - since) + " ms: " + on + " of " + burstClicked.size()
                 + " read ☑" + (missed.isEmpty() ? "" : " - row " + rows(missed) + " clicked again one by one"));
         burstClicked.clear();
+        burstOn.clear();
         endOfPass(); // the rest: one by one, each waited for (as a tap on ⚡ does)
     }
 

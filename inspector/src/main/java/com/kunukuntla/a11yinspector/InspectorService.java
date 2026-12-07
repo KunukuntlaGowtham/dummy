@@ -222,7 +222,10 @@ public class InspectorService extends AccessibilityService {
         // Tick's waiting look runs the moment the page changes, not at its next timer.
         if (ticker != null) ticker.onPageEvent(event);
         if (deleter != null) deleter.onPageEvent(event);
-        if (autoClear && evPkg != null && !getPackageName().contentEquals(evPkg)) {
+        // The status bar's own changes (its clock, its icons) are not the page's: the page isn't
+        // read for them (its windows are never part of the page read anyway).
+        boolean page = evPkg != null && !getPackageName().contentEquals(evPkg) && !"com.android.systemui".contentEquals(evPkg);
+        if (autoClear && page) {
             int t = event.getEventType();
             if (t == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                     || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
@@ -233,8 +236,8 @@ public class InspectorService extends AccessibilityService {
             int t = event.getEventType();
             if (t == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                     || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-                pageCheckSoon();
-                if (watching) watchSoon(); // 👁 Watch: the red box follows a hand tick at once
+                if (page) pageCheckSoon();
+                if (watching && page) watchSoon(); // 👁 Watch: the red box follows a hand tick at once
                 // Right after page 3's Continue: page 4's Confirm pressed the moment it comes.
                 if (flow != null && !License.stopped(this)) flow.onEvent(evPkg.toString());
             }
@@ -455,9 +458,11 @@ public class InspectorService extends AccessibilityService {
             pageKind = PageKind.Kind.OTHER;
             return;
         }
-        // While a run goes the page isn't read again: Tick's speed comes first. The badge
-        // keeps the page the run started on.
-        if (scanning || deleting() || ticker.isRunning() || clearer.isRunning() || booker.isRunning()) return;
+        // While a run goes the page isn't read again: Tick's speed comes first - and ⚡'s (a read
+        // after each of its ticks held it up: 2 s a box on a slower phone). The badge keeps the
+        // page the run started on.
+        if (scanning || deleting() || ticker.isRunning() || clearer.isRunning() || booker.isRunning()
+                || FastTick.busy()) return;
         PageKind.Facts f;
         try {
             f = PageKind.read(this);
@@ -811,6 +816,10 @@ public class InspectorService extends AccessibilityService {
             lastWatch = android.os.SystemClock.uptimeMillis();
             if (!watching || ticker == null || ticker.isRunning() || deleting()
                     || (booker != null && booker.isRunning())) return;
+            // ⚡ ticking: not looked at (each look reads the whole page - after every tick it held ⚡
+            // up, 2 s a box on a slower phone, the red box's numbers changing all the while). After
+            // the run ⚡'s own look fills the red box the same way, so 👁 stands aside till it ends.
+            if (FastTick.busy() || FastTick.looking()) return;
             if (pageKind != PageKind.Kind.TICKING) return; // only on page 3
             watchRows();
         }, Math.max(60, 150 - since));

@@ -173,18 +173,22 @@ final class PageKind {
             if (label.length() >= 2 && !label.matches("[\\d\\s/:.,-]+") && f.texts.size() < 300) f.texts.add(label);
             // Continue / Confirm count also below the screen (pressed through accessibility).
             if (label.isEmpty()) continue;
+            // The words first: asking the page for the button around them costs more (a slower
+            // phone felt it on every read), so it is asked only for "Continue" and "Confirm".
+            boolean cont = isContinue(label);
+            if (!cont && !isConfirm(label)) continue;
             AccessibilityNodeInfo button = pressable(n);
             if (button == null) continue;
-            if (isContinue(label)) {
+            if (cont) {
                 f.cont = true;
                 f.contOn = button.isEnabled() && n.isEnabled();
-            } else if (isConfirm(label) && !inDialog(n)) {
+            } else if (!inDialog(n)) {
                 f.confirm = true;
                 f.confirmOn = f.confirmOn || button.isEnabled() && n.isEnabled();
                 f.confirmShown = f.confirmShown || n.isVisibleToUser();
             }
         }
-        f.days = Booker.dayCells(service).size();
+        f.days = Booker.dayCells(nodes).size(); // the nodes just read: the page isn't read twice
         return f;
     }
 }

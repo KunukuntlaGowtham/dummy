@@ -646,8 +646,12 @@ final class Booker {
     }
 
     static Map<AccessibilityNodeInfo, int[]> dayCells(AccessibilityService service) {
+        return dayCells(Page.nodes(service));
+    }
+
+    /** The same, from the page as just read ({@link Page#nodes}): not read a second time. */
+    static Map<AccessibilityNodeInfo, int[]> dayCells(java.util.List<AccessibilityNodeInfo> nodes) {
         Map<AccessibilityNodeInfo, int[]> out = new HashMap<>();
-        java.util.List<AccessibilityNodeInfo> nodes = Page.nodes(service);
         for (AccessibilityNodeInfo n : nodes) {
             String id = n.getViewIdResourceName();
             String text = Page.label(n);
@@ -659,12 +663,12 @@ final class Booker {
         if (!out.isEmpty()) return out;
         for (AccessibilityNodeInfo n : nodes) {
             // A day cell can be pressed; a plain date in the text (the sevak page's "Seva Date
-            // 17/11/2026") is not a calendar.
-            if (!pressable(n)) continue;
+            // 17/11/2026") is not a calendar. (The words first: asking the page whether a cell can
+            // be pressed costs more, so it is asked only of a cell that holds a date.)
             CharSequence d = n.getContentDescription();
             int[] date = fullDate(d == null ? "" : d.toString());
             if (date == null) date = fullDate(Page.label(n));
-            if (date != null) out.put(n, date);
+            if (date != null && pressable(n)) out.put(n, date);
         }
         if (!out.isEmpty()) return out;
         int[] header = null;
@@ -683,7 +687,9 @@ final class Booker {
     }
 
     private static boolean pressable(AccessibilityNodeInfo n) {
-        return n.isClickable() || n.getParent() != null && n.getParent().isClickable();
+        if (n.isClickable()) return true;
+        AccessibilityNodeInfo p = n.getParent();
+        return p != null && p.isClickable();
     }
 
     private static final String[] MONTHS = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug",
