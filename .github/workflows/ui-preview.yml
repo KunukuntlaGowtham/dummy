@@ -58,6 +58,7 @@ jobs:
           case "${{ inputs.app }}" in
             intro) which=(--tests '*PreviewShots.intro') ;;
             screens) which=(--tests '*PreviewShots.screens' --tests '*PreviewShots.buttons') ;;
+            themes) which=(--tests '*PreviewShots.themes') ;;
             *) which=(--tests '*PreviewShots*') ;;
           esac
           ./gradlew --no-daemon :inspector:testDebugUnitTest "${which[@]}"
@@ -78,7 +79,7 @@ jobs:
           overwrite_files: true
 
       - name: The intro's frames (or the screens), in this log
-        if: ${{ inputs.app == 'intro' || inputs.app == 'screens' }}
+        if: ${{ inputs.app == 'intro' || inputs.app == 'screens' || inputs.app == 'themes' }}
         run: |
           cd shots
           for f in *.jpg; do

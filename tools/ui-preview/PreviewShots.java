@@ -201,6 +201,32 @@ public class PreviewShots {
         }
     }
 
+    /** The colour themes: ✅ Ready in each, then Sandal Light's problems card and ⚙ Settings (the picker) in two of them. */
+    @Test
+    public void themes() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        signedIn(app);
+        try (FileOutputStream o = app.openFileOutput(InspectorService.REPORT_FILE, 0)) {
+            o.write(SAMPLE.getBytes("UTF-8"));
+        }
+        SharedPreferences ui = app.getSharedPreferences("settings", 0);
+        String[] keys = {"gold", "peacock", "tulasi", "maroon", "lotus", "sandal"};
+        for (String k : keys) {
+            ui.edit().putString("theme", k).putInt("open_tab", 0).putBoolean("show_intro", false).commit();
+            phone(app, true);
+            shot(openSettled().getWindow().getDecorView(), W, H, "t-" + k + "-ready");
+        }
+        ui.edit().putString("theme", "sandal").commit();
+        phone(app, false);
+        shot(openSettled().getWindow().getDecorView(), W, H, "t-sandal-problems");
+        ui.edit().putInt("open_tab", 2).commit();
+        shot(openSettled().getWindow().getDecorView(), W, H, "t-sandal-settings");
+        ui.edit().putString("theme", "peacock").commit();
+        shot(openSettled().getWindow().getDecorView(), W, H, "t-peacock-settings");
+        ui.edit().putString("theme", "maroon").putInt("open_tab", 1).commit();
+        shot(openSettled().getWindow().getDecorView(), W, H, "t-maroon-report");
+    }
+
     /** One frame of the window, made small (for the animated GIF). */
     static void frame(View v, String name, int outW) throws Exception {
         v.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
