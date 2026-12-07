@@ -454,7 +454,7 @@ public class InspectorService extends AccessibilityService {
         android.content.SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
         boolean show = sp.getBoolean("show_page", true), auto = AutoFlow.enabled(this);
         if (!show) pageBadge.setVisibility(View.GONE);
-        if (!show && !auto && !watching) {
+        if (!show && !auto && !watching && !fastOwesAuto) {
             pageKind = PageKind.Kind.OTHER;
             return;
         }
@@ -494,11 +494,18 @@ public class InspectorService extends AccessibilityService {
         lastFacts = f;
         lastKind = kind;
         pageKind = kind;
-        // 🤖 Auto on: page 3 ticks by itself, as a long-pressed Tick does (rows not added: back,
-        // delete, forward; Continue; Confirm) - once for each arrival at page 3.
+        // ⚡ rested 🤖 Auto: back on at page 1 or 2 (the next booking), however long after - ⚡'s own
+        // look for it ends 30 minutes after a run. (Posted: not inside this read. Auto presses
+        // nothing by itself on pages 1 and 2.)
+        if (fastOwesAuto && (kind == PageKind.Kind.SEVAK_LIST || kind == PageKind.Kind.CALENDAR)) {
+            handler.post(this::fastAutoBack);
+        }
+        // 🤖 Auto on: page 3 ticks by itself - ⚡ Fast (or ⚡⚡, or the automatic ☑ Tick: ⚙ Settings),
+        // with its finish (rows not added: back, delete, forward; Continue; Confirm) - once for each
+        // arrival at page 3.
         boolean tripPages = kind == PageKind.Kind.SEVAK_LIST || kind == PageKind.Kind.CALENDAR || kind == PageKind.Kind.CONFIRM;
         if (tripPages && !retrying && (flow == null || !flow.busy())) autoTickDone = false;
-        // (⚙ Settings: "Auto starts Tick when page 3 opens" - off: Auto only carries on after a Tick you start.)
+        // (⚙ Settings: "Start ticking by itself on page 3" - off: Auto only carries on after a Tick you start.)
         if (auto && sp.getBoolean("auto_start_page3", true) && kind == PageKind.Kind.TICKING && !autoTickDone
                 && !retrying && !goRunning() && flow != null && !flow.busy()) {
             autoTickDone = true;
@@ -708,7 +715,7 @@ public class InspectorService extends AccessibilityService {
 
     // ---- Go then Tick (part of 🤖 Auto) ----------------------------------------------------
 
-    /** With 🤖 Auto on, Go and Tick are linked: past the slot page, Tick starts 1 s later by itself. */
+    /** With 🤖 Auto on, Go and page 3's ticking are linked: past the slot page, ⚡ Fast (or ☑ Tick: ⚙ Settings) starts 1 s later by itself. */
     private boolean linkOn() {
         return AutoFlow.enabled(this);
     }
@@ -893,14 +900,46 @@ public class InspectorService extends AccessibilityService {
      * ticks, then - rows not added - back to page 1, delete them, forward to page 4 by itself.
      * While it runs, either one stops it.
      */
-    /** Page 3 was reached with 🤖 Auto on: Tick's automatic trip has started (until page 3 is left). */
+    /** Page 3 was reached with 🤖 Auto on: its ticking has started by itself (until page 3 is left). */
     private boolean autoTickDone;
 
-    /** 700 ms after page 3 came (Auto on): still page 3 and nothing running - the automatic Tick starts. */
+    /** ⚙ Settings → 🤖 Auto flow: what ticks page 3 by itself (🤖 Auto, and ▶ Go / 📅 Book past page 2). */
+    static final String PAGE3_WITH = "auto_page3_with";
+    /** Its choices, and their names in ⚙ Settings: ⚡ Fast (the first: what it is unless you choose), ⚡⚡ All at once, ☑ Tick. */
+    static final String[] PAGE3_KEYS = {"fast", "all", "tick"};
+    static final String[] PAGE3_NAMES = {"⚡ Fast", "⚡⚡ All", "☑ Tick"};
+
+    private String page3With() {
+        return getSharedPreferences("settings", MODE_PRIVATE).getString(PAGE3_WITH, PAGE3_KEYS[0]);
+    }
+
+    /**
+     * Page 3, by itself: ⚡ starts - box by box, or ⚡⚡ all at once (⚙ Settings) - with its own
+     * finish (the pop-ups cleared, then Continue and Confirm, or back to delete the rows not added
+     * and forward) - once the rows are all drawn, if still {@code wanted} then. False when ☑ Tick
+     * is chosen, or ⚡ can't start (the admin turned it off), or in 🧪 test mode (Tick's test trip
+     * never presses Confirm; ⚡'s finish would): then Tick starts, as it always did.
+     */
+    private boolean fastOnPage3(java.util.function.BooleanSupplier wanted) {
+        if (!fastTicksPage3()) return false;
+        return FastTick.autoStart(this, "all".equals(page3With()), wanted);
+    }
+
+    /** Something you (or a trip) started is running: ⚡ by itself then stands aside, never stops it. */
+    private boolean othersRunning() {
+        return scanning || deleting() || retrying || ticker.isRunning() || clearer.isRunning() || booker.isRunning();
+    }
+
+    /** ⚡ (not ☑ Tick) ticks page 3 by itself now: chosen in ⚙ Settings, allowed by the admin, not 🧪 test mode. */
+    private boolean fastTicksPage3() {
+        return !"tick".equals(page3With()) && !adminBlocks("fast") && !testMode();
+    }
+
+    /** 700 ms after page 3 came (Auto on): still page 3 and nothing running - ⚡ Fast starts (or what ⚙ Settings says). */
     private void autoTickStart() {
-        if (destroyed || !AutoFlow.enabled(this) || adminBlocks("auto") || adminBlocks("tick")
+        if (destroyed || !AutoFlow.enabled(this) || adminBlocks("auto")
                 || !getSharedPreferences("settings", MODE_PRIVATE).getBoolean("auto_start_page3", true)
-                || ticker.isRunning() || clearer.isRunning() || booker.isRunning()
+                || ticker.isRunning() || clearer.isRunning() || booker.isRunning() || FastTick.busy()
                 || deleting() || scanning || retrying || (flow != null && flow.busy())) return;
         PageKind.Kind k;
         try {
@@ -913,6 +952,10 @@ public class InspectorService extends AccessibilityService {
             autoTickDone = false; // not page 3 after all: looked at again when it is
             return;
         }
+        // ⚡ (it says so itself), unless 🤖 Auto is turned off, or you start something, meanwhile.
+        if (fastOnPage3(() -> AutoFlow.enabled(this) && !adminBlocks("auto") && !othersRunning()
+                && getSharedPreferences("settings", MODE_PRIVATE).getBoolean("auto_start_page3", true))) return;
+        if (adminBlocks("tick")) return;
         Toast.makeText(this, "🤖 Auto: page 3 - ticking started", Toast.LENGTH_SHORT).show();
         tickTap(true);
     }
@@ -964,7 +1007,7 @@ public class InspectorService extends AccessibilityService {
 
     /**
      * ▶ Go: fully automatic from whichever page is open - page 1: Continue; page 2: fill it;
-     * page 3: Tick (rows not added: back, delete, forward); page 4: Confirm. It goes on by
+     * page 3: ⚡ Fast or ☑ Tick (⚙ Settings; rows not added: back, delete, forward); page 4: Confirm. It goes on by
      * itself until page 4 is confirmed. Stopped (or something fails): do that step by hand,
      * then ▶ Go again goes on from the page you're on.
      */
@@ -1030,20 +1073,28 @@ public class InspectorService extends AccessibilityService {
                 && getSharedPreferences("settings", MODE_PRIVATE).getBoolean("page1_lock_" + pkg, false);
     }
 
-    /** Go got past the slot page: Tick starts 1 s from now (tap Go in the gap to cancel it). */
+    /** Go got past the slot page: ⚡ Fast (or ☑ Tick: ⚙ Settings) starts 1 s from now (tap Go in the gap to cancel it). */
     private void tickAfterGo() {
         cancelLinkedTick();
-        Toast.makeText(this, "Go done - Tick starts in 1 s", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Go done - " + page3Name() + " starts in 1 s", Toast.LENGTH_SHORT).show();
         goButton.setText("⏱\nCancel");
         pendingTick = () -> {
             pendingTick = null;
             goButton.setText(goLabel());
-            if (!linkOn() || ticker.isRunning() || clearer.isRunning() || booker.isRunning() || adminBlocks("tick")) return;
+            if (!linkOn() || ticker.isRunning() || clearer.isRunning() || booker.isRunning() || FastTick.busy()) return;
+            if (fastOnPage3(() -> linkOn() && !othersRunning())) return; // it reads the page itself: never on page 2
             if (stillPage2()) return;
+            if (adminBlocks("tick")) return;
             tickButton.setText("■\nStop");
             ticker.start();
         };
         handler.postDelayed(pendingTick, 1000);
+    }
+
+    /** What ticks page 3 by itself, by name ("⚡ Fast", "⚡⚡ All at once", "Tick"). */
+    private String page3Name() {
+        if (!fastTicksPage3()) return "Tick";
+        return "all".equals(page3With()) ? "⚡⚡ All at once" : "⚡ Fast";
     }
 
     /** Page 2 still in front: a linked Tick isn't started there (it would untick the declaration). */
@@ -1059,9 +1110,11 @@ public class InspectorService extends AccessibilityService {
         return true;
     }
 
-    /** Go started on page 3 (Auto on): Tick starts now, no 1 s gap. */
+    /** Go started on page 3 (Auto on): ⚡ Fast (or ☑ Tick: ⚙ Settings) starts now, no 1 s gap. */
     private void tickNow() {
-        if (!linkOn() || ticker.isRunning() || clearer.isRunning() || booker.isRunning() || adminBlocks("tick")) return;
+        if (!linkOn() || ticker.isRunning() || clearer.isRunning() || booker.isRunning() || FastTick.busy()) return;
+        if (fastOnPage3(() -> linkOn() && !othersRunning())) return;
+        if (adminBlocks("tick")) return;
         Toast.makeText(this, "Go: already on page 3 - Tick now", Toast.LENGTH_SHORT).show();
         tickButton.setText("■\nStop");
         ticker.start();
@@ -1282,8 +1335,9 @@ public class InspectorService extends AccessibilityService {
         b.append("🤖 Auto on: ").append(AutoFlow.enabled(this))
                 .append(" · Go running: ").append(AutoFlow.goActive)
                 .append(" · ⚡ owes Auto: ").append(fastOwesAuto).append('\n');
-        b.append("auto-start Tick on page 3: ")
+        b.append("page 3 ticks by itself: ")
                 .append(getSharedPreferences("settings", MODE_PRIVATE).getBoolean("auto_start_page3", true))
+                .append(" · with: ").append(page3Name())
                 .append(" · test mode: ").append(testMode()).append('\n');
         b.append("page (badge): ").append(pageKind == null ? "?" : pageKind.title()).append('\n');
         b.append("Tick running: ").append(ticker != null && ticker.isRunning())
