@@ -30,14 +30,48 @@ final class Booker {
     }
 
     static final class Plan {
-        String option = "", radio = "";
+        /**
+         * What to choose in each dropdown, in the page's order: Seva State, Seva Location, Seva
+         * Name, Seva Type - a few of the option's words; empty = keep what the page has.
+         */
+        final String[] pick = {"", "", "", ""};
+        String radio = "";
         int day, month, year;
+
+        boolean hasPick() {
+            for (String p : pick) if (!p.isEmpty()) return true;
+            return false;
+        }
+
+        /** "Tirumala · Srivari Seva" - what is asked for, or "" when nothing is. */
+        String picksText() {
+            StringBuilder sb = new StringBuilder();
+            for (String p : pick) if (!p.isEmpty()) sb.append(sb.length() == 0 ? "" : " · ").append(p);
+            return sb.toString();
+        }
+    }
+
+    /** The four dropdowns of page 2, top to bottom (the words the page draws in each box). */
+    static final String[] LEVELS = {"Seva State", "Seva Location", "Seva Name", "Seva Type"};
+
+    /**
+     * What each dropdown holds unless you choose otherwise (the values the page starts with): a
+     * page showing another choice is put back to these; one showing them is left alone.
+     */
+    static final String[] DEFAULT_PICKS = {"Andhra Pradesh", "Tirumala", "Srivari Seva", "Tirumala (Both Female and Male)"};
+
+    /**
+     * Go's saved dropdown choices (book_pick0..3) into the plan - the defaults where nothing was
+     * saved; a box saved empty means "keep what the page has".
+     */
+    static void loadPicks(android.content.SharedPreferences sp, Plan plan) {
+        for (int i = 0; i < LEVELS.length; i++) plan.pick[i] = sp.getString("book_pick" + i, DEFAULT_PICKS[i]);
     }
 
     private static final Pattern MONTH_ID = Pattern.compile("(\\d{1,2})/(\\d{4})");
 
     private final AccessibilityService service;
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler handler = Safe.main("📅 Book");
     private final Listener listener;
     private final StringBuilder log = new StringBuilder();
     private final StringBuilder done = new StringBuilder();
@@ -55,18 +89,78 @@ final class Booker {
         return running;
     }
 
+    /**
+     * Go and Tick linked: at the sevak page Book stops and hands over (Tick ticks the sevaks
+     * and clears each pop-up) instead of ticking them itself. Read when it gets there, so it
+     * can be switched on or off while Book runs.
+     */
+    private boolean handOver;
+    /** This run got past the slot page (to the sevak page or the next screen): Tick may go on. */
+    private boolean handedOver;
+
+    void setHandOver(boolean on) {
+        handOver = on;
+    }
+
+    boolean handedOver() {
+        return handedOver;
+    }
+
+    /** On the sevak page: hand over to Tick when linked, else tick the sevaks here as before. */
+    /** This run started on the sevak page itself (no page change to wait for before Tick). */
+    private boolean startedOnSevaks;
+
+    boolean startedOnSevaks() {
+        return startedOnSevaks;
+    }
+
+    private void atSevakPage(String how) {
+        if (handOver) {
+            handedOver = true;
+            startedOnSevaks = how.startsWith("started");
+            log("sevak page: " + how + " - handing over to Tick (Go and Tick linked)");
+            stop("At the sevak page - Tick goes on from here");
+            return;
+        }
+        sevaks();
+    }
+
     void start(Plan p) {
+        if (running) return;
+        secondPass = false;
+        running = true;
+        gen++;
+        plan = p;
+        sevakPage = false;
+        handedOver = false;
+        startedOnSevaks = false;
+        start = SystemClock.uptimeMillis();
+        log.setLength(0);
+        done.setLength(0);
+        log("Book: dropdowns \"" + p.picksText() + "\", date " + p.day + "/" + p.month + "/" + p.year
+                + (p.radio.isEmpty() ? "" : ", radio \"" + p.radio + "\""));
+        later(() -> pickOption(0), 50);
+    }
+
+    /**
+     * Page 2 again (the retry's second pass): the dropdown and the date are still chosen, so
+     * only what follows them - the slot if it was reset, the checkbox, Continue - the same way
+     * as after the date on the first pass.
+     */
+    void finishPage(Plan p) {
         if (running) return;
         running = true;
         gen++;
         plan = p;
         sevakPage = false;
+        handedOver = false;
+        startedOnSevaks = false;
         start = SystemClock.uptimeMillis();
         log.setLength(0);
         done.setLength(0);
-        log("Book: option \"" + p.option + "\", date " + p.day + "/" + p.month + "/" + p.year
-                + (p.radio.isEmpty() ? "" : ", radio \"" + p.radio + "\""));
-        later(() -> pickOption(0), 50);
+        log("Page 2 again: only the checkbox, then Continue (option, date and slot still chosen)");
+        secondPass = true;
+        later(this::afterDate, 30);
     }
 
     void stop(String why) {
@@ -79,100 +173,214 @@ final class Booker {
                 + "\n\nSTEPS\n" + log);
     }
 
-    // ---- 1) the dropdown ------------------------------------------------------------
+    // ---- 1) the dropdowns: Seva State, Seva Location, Seva Name, Seva Type ---------------
+
+    /** The dropdown opened last and when (one click each: a second would close it again). */
+    private int openedLevel = -1;
+    private long openedAt;
 
     private void pickOption(int tries) {
-        if (plan.option.isEmpty()) {
-            log("dropdown: no option given - left as it is");
-            pickDate(0, 0);
+        openedLevel = -1;
+        pickLevel(0, 0, false);
+    }
+
+    /**
+     * From dropdown {@code level} on: each one something is asked for in, top to bottom (a
+     * choice above changes the list below it). One already holding what you asked for - all
+     * your words in its value - is left as it is; the others are opened and the option clicked.
+     */
+    private void pickLevel(int level, int tries, boolean changed) {
+        while (level < LEVELS.length && plan.pick[level].isEmpty()) level++;
+        if (level >= LEVELS.length) {
+            if (!changed) {
+                log("dropdowns: nothing asked - left as the page has them");
+                pickDate(0, 0);
+            } else {
+                // The calendar redraws for the new choice: a pause, then until its days hold still
+                // (its old days are still on screen at first - a date picked then is lost).
+                later(() -> waitCalendar(0, -1), 400);
+            }
             return;
         }
-        AccessibilityNodeInfo field = dropdownField();
-        if (field != null && matchScore(Page.label(field), plan.option) >= 2) {
-            log("dropdown: already \"" + Page.label(field) + "\"");
-            done.append("✓ Option: ").append(Page.label(field)).append('\n');
-            pickDate(0, 0);
-            return;
-        }
-        AccessibilityNodeInfo item = optionItem();
-        if (item == null) {
-            if (tries >= 16) {
-                stop("✗ Option \"" + plan.option + "\" not found in the dropdown");
+        int lv = level;
+        String want = plan.pick[lv], name = LEVELS[lv];
+        AccessibilityNodeInfo field = fieldFor(service, lv);
+        if (field == null) {
+            if (isSevakPage()) {
+                log("dropdowns: none - this is the sevak page");
+                atSevakPage("started on it");
                 return;
             }
-            if (field == null) {
-                if (isSevakPage()) {
-                    log("dropdown: none - this is the sevak page");
-                    sevaks();
+            if (tries >= 12) { // 1 s: the page may still be drawing
+                stop("✗ No \"" + name + "\" dropdown on this page");
+                return;
+            }
+            later(() -> pickLevel(lv, tries + 1, changed), 80);
+            return;
+        }
+        String cur = Page.label(field);
+        if (satisfied(cur, want)) {
+            log(name + ": already \"" + cur + "\" - kept");
+            openedLevel = -1;
+            done.append("✓ ").append(name).append(": ").append(cur).append('\n');
+            pickLevel(lv + 1, 0, changed);
+            return;
+        }
+        java.util.List<AccessibilityNodeInfo> items = itemsBelow(service, field);
+        java.util.List<String> texts = labels(items);
+        int at = bestOption(texts, want);
+        if (at < 0) {
+            if (!items.isEmpty() && tries >= 3 || tries >= 16) {
+                stop(items.isEmpty() ? "✗ " + name + " didn't open"
+                        : "✗ " + name + " \"" + want + "\" not found. Its options: " + String.join(" | ", texts));
+                return;
+            }
+            long now = SystemClock.uptimeMillis();
+            if (openedLevel != lv || items.isEmpty() && now - openedAt > 700) {
+                if (!field.isVisibleToUser()) {
+                    // Scrolled out of view: brought on screen first, then opened.
+                    log(name + ": bringing it on screen");
+                    field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+                    later(() -> pickLevel(lv, tries + 1, changed), 250);
                     return;
                 }
-                stop("✗ No dropdown on this page");
+                log(name + ": opening it");
+                click(field);
+                openedLevel = lv;
+                openedAt = now;
+            }
+            later(() -> pickLevel(lv, tries + 1, changed), 80); // the list shows in a moment: look again soon
+            return;
+        }
+        String text = texts.get(at);
+        log(name + ": choosing \"" + text + "\"");
+        // Clicked where it is - also further down the list, out of view.
+        click(items.get(at));
+        waitFor(() -> levelChosen(lv, text), 2000, ok -> {
+            if (!ok) {
+                stop("✗ Chose \"" + text + "\" in " + name + " but it didn't change");
                 return;
             }
-            if (tries == 0 || tries == 8) {
-                log("dropdown: opening it");
-                click(field);
-            }
-            later(() -> pickOption(tries + 1), 80); // the list shows in a moment: look again soon
-            return;
-        }
-        String text = Page.label(item);
-        log("dropdown: choosing \"" + text + "\"");
-        Rect r = bounds(item);
-        // Clicked where it is - also further down the list, out of view.
-        click(item);
-        waitFor(() -> optionChosen(text), 2000, ok -> afterOption(ok, text));
+            log(name + ": \"" + text + "\" chosen ✓");
+            openedLevel = -1;
+            done.append("✓ ").append(name).append(": ").append(text).append('\n');
+            // The list closes and the next dropdown's options follow from this choice.
+            waitFor(() -> optionTexts(service).isEmpty(), 1200, closed -> pickLevel(lv + 1, 0, true));
+        });
     }
 
-    private void afterOption(boolean ok, String text) {
-        if (!ok) {
-            stop("✗ Chose \"" + text + "\" but the dropdown didn't change");
+    /** The calendar's days counted every 150 ms until two looks agree (up to 3 s), then the date. */
+    private void waitCalendar(int looks, int before) {
+        int now = dayCells().size();
+        if (now > 0 && now == before || looks >= 20) {
+            log("calendar: " + now + " days, settled after " + (looks * 150 + 400) + " ms");
+            pickDate(0, 0);
             return;
         }
-        log("dropdown: \"" + text + "\" chosen ✓");
-        done.append("✓ Option: ").append(text).append('\n');
-        // The calendar redraws for the new option: wait for its days.
-        waitFor(() -> !dayCells().isEmpty(), 3000, ok2 -> pickDate(0, 0));
+        later(() -> waitCalendar(looks + 1, now), 150);
     }
 
-    private boolean optionChosen(String text) {
-        AccessibilityNodeInfo f = dropdownField();
+    private boolean levelChosen(int level, String text) {
+        AccessibilityNodeInfo f = fieldFor(service, level);
         if (f == null) return false;
         String now = norm(Page.label(f)), want = norm(text);
         return !now.isEmpty() && (now.equals(want) || want.startsWith(now) || now.startsWith(want));
     }
 
-    /** The dropdown's own box: the page's text field (it shows the chosen option). */
-    private AccessibilityNodeInfo dropdownField() {
-        for (AccessibilityNodeInfo n : Page.nodes(service)) {
-            String cls = String.valueOf(n.getClassName());
-            String role = Page.role(n).toLowerCase(Locale.ROOT);
-            if ((cls.endsWith("EditText") || role.contains("combobox") || role.contains("textfield"))
-                    && n.isVisibleToUser()) {
-                return n;
-            }
-        }
-        return null;
+    /** Your words are all in what the dropdown shows now: it needs no click. */
+    static boolean satisfied(String current, String want) {
+        return matchScore(current, want) >= 1;
     }
 
-    /** The list option best matching what you typed (all its words), or null. */
-    private AccessibilityNodeInfo optionItem() {
-        AccessibilityNodeInfo best = null;
-        int bestScore = 0;
-        for (AccessibilityNodeInfo n : Page.nodes(service)) {
-            String role = Page.role(n).toLowerCase(Locale.ROOT);
-            if (!role.contains("listitem") && !role.contains("option") && !role.contains("menuitem")) continue;
-            int score = matchScore(Page.label(n), plan.option);
-            if (score > bestScore) {
-                best = n;
+    /**
+     * The option that fits your words best: the same text first, else all your words in it -
+     * the shortest such option (the most exact). -1 when none has them all.
+     */
+    static int bestOption(java.util.List<String> options, String want) {
+        int best = -1, bestScore = 0;
+        for (int i = 0; i < options.size(); i++) {
+            int score = matchScore(options.get(i), want);
+            if (score == 0) continue;
+            if (score > bestScore || score == bestScore && norm(options.get(i)).length() < norm(options.get(best)).length()) {
+                best = i;
                 bestScore = score;
             }
         }
         return best;
     }
 
+    private static java.util.List<String> labels(java.util.List<AccessibilityNodeInfo> nodes) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (AccessibilityNodeInfo n : nodes) out.add(Page.label(n));
+        return out;
+    }
+
+    /**
+     * A slot card's choice is on the page (a radio, or its small round unnamed button): a date has
+     * been chosen on it. A page 2 that was reset has none, nor its "I hereby declare" checkbox.
+     */
+    static boolean slotShown(AccessibilityService service) {
+        float density = service.getResources().getDisplayMetrics().density;
+        int min = Math.round(10 * density), max = Math.round(34 * density), skew = Math.round(6 * density);
+        for (AccessibilityNodeInfo n : Page.nodes(service)) {
+            if (isRadio(n) && !Page.role(n).toLowerCase(Locale.ROOT).contains("radiogroup")) return true;
+            if (!n.isClickable() || !Page.label(n).isEmpty()) continue;
+            String cls = String.valueOf(n.getClassName());
+            if (!cls.endsWith("Button") || cls.endsWith("ImageButton")) continue;
+            Rect r = Page.bounds(n);
+            if (r.width() >= min && r.width() <= max && Math.abs(r.width() - r.height()) <= skew) return true;
+        }
+        return false;
+    }
+
+    /** The page's dropdown boxes (its text fields), in page order - also those scrolled out of view. */
+    static java.util.List<AccessibilityNodeInfo> dropdownBoxes(AccessibilityService service) {
+        java.util.List<AccessibilityNodeInfo> out = new java.util.ArrayList<>();
+        for (AccessibilityNodeInfo n : Page.nodes(service)) {
+            String cls = String.valueOf(n.getClassName());
+            String role = Page.role(n).toLowerCase(Locale.ROOT);
+            if (cls.endsWith("EditText") || role.contains("combobox") || role.contains("textfield")) out.add(n);
+        }
+        return out;
+    }
+
+    /**
+     * Dropdown {@code level}'s own box: the one with its name drawn inside it ("Seva State");
+     * without names, by place (four boxes = the four dropdowns in order; one box = the only one).
+     */
+    static AccessibilityNodeInfo fieldFor(AccessibilityService service, int level) {
+        java.util.List<AccessibilityNodeInfo> boxes = dropdownBoxes(service);
+        if (boxes.isEmpty()) return null;
+        java.util.List<AccessibilityNodeInfo> all = Page.nodes(service);
+        String want = norm(LEVELS[level]);
+        for (AccessibilityNodeInfo b : boxes) {
+            Rect r = Page.bounds(b);
+            if (r.isEmpty()) continue; // scrolled out of view: no place to match its name by
+            for (AccessibilityNodeInfo n : all) {
+                if (!Page.role(n).toLowerCase(Locale.ROOT).contains("labeltext")) continue;
+                Rect lr = Page.bounds(n);
+                if (r.contains(lr.centerX(), lr.centerY()) && norm(Page.label(n)).equals(want)) return b;
+            }
+        }
+        if (boxes.size() == LEVELS.length) return boxes.get(level);
+        return boxes.size() == 1 ? boxes.get(0) : null;
+    }
+
+    /** The options of the list open under {@code field} (the page shows one list at a time, below its box). */
+    static java.util.List<AccessibilityNodeInfo> itemsBelow(AccessibilityService service, AccessibilityNodeInfo field) {
+        java.util.List<AccessibilityNodeInfo> out = new java.util.ArrayList<>();
+        int below = Page.bounds(field).bottom - 8;
+        for (AccessibilityNodeInfo n : Page.nodes(service)) {
+            String role = Page.role(n).toLowerCase(Locale.ROOT);
+            if (!role.contains("listitem") && !role.contains("option") && !role.contains("menuitem")) continue;
+            if (Page.label(n).isEmpty() || Page.bounds(n).top < below) continue;
+            out.add(n);
+        }
+        return out;
+    }
+
     /** 0 no match, 1 every word found in it, 2 the same text. */
-    private static int matchScore(String label, String want) {
+    static int matchScore(String label, String want) {
         String l = norm(label), w = norm(want);
         if (l.isEmpty() || w.isEmpty()) return 0;
         if (l.equals(w)) return 2;
@@ -180,7 +388,7 @@ final class Booker {
         return 1;
     }
 
-    private static String norm(String s) {
+    static String norm(String s) {
         return s.toLowerCase(Locale.ROOT).replace("…", "").replaceAll("[^a-z0-9]+", " ").trim();
     }
 
@@ -196,7 +404,7 @@ final class Booker {
         if (cells.isEmpty()) {
             if (isSevakPage()) {
                 log("date: no calendar - this is the sevak page");
-                sevaks();
+                atSevakPage("started on it");
                 return;
             }
             if (waits < 10) {
@@ -210,14 +418,12 @@ final class Booker {
             int[] d = e.getValue();
             if (d[0] == plan.day && d[1] == plan.month && d[2] == plan.year) {
                 AccessibilityNodeInfo cell = e.getKey();
-                if (!cell.isEnabled()) {
-                    log("date: " + dateText() + " is shown as not open - tapping it anyway to see what the page says");
-                }
                 pageBefore = pageTexts();
-                // Clear of the page's header first, then one way after another until the page
-                // shows it took the day.
+                // Clear of the page's header first; then, when the day isn't open (green),
+                // another by the preference set in the app; then one way after another until
+                // the page shows it took the day.
                 dayStart = SystemClock.uptimeMillis();
-                inView(cell, 0, r -> chooseDay(0));
+                inView(cell, 0, r -> judgeDay());
                 return;
             }
         }
@@ -256,6 +462,61 @@ final class Booker {
                     pickDate(moves + 1, 0);
                 });
             });
+        });
+    }
+
+    /** Our own buttons hidden around the calendar's screenshot (set by the service). */
+    private Consumer<Boolean> hideOverlays = on -> { };
+
+    void setOverlayHider(Consumer<Boolean> hide) {
+        hideOverlays = hide;
+    }
+
+    /**
+     * The day asked for open (green)? Else the open day the app's preference picks - same
+     * week, nearest after, nearest before or nearest either way - on the month shown.
+     */
+    private void judgeDay() {
+        int g = gen;
+        Map<AccessibilityNodeInfo, int[]> cells = dayCells();
+        DayColours.open(service, cells, hideOverlays, open -> {
+            if (!running || g != gen) return;
+            if (!DayColours.lastNote.isEmpty()) log("date: day colours - " + DayColours.lastNote);
+            DayColours.lastNote = "";
+            if (open == null) {
+                log("date: no day drawn green or yellow - taking " + dateText());
+                chooseDay(0);
+                return;
+            }
+            long want = DayPick.epochDay(plan.day, plan.month, plan.year);
+            if (Boolean.TRUE.equals(open.get(want))) {
+                log("date: " + dateText() + " is open (green / yellow) ✓");
+                chooseDay(0);
+                return;
+            }
+            java.util.Set<Long> openDays = new java.util.HashSet<>();
+            for (Map.Entry<Long, Boolean> e : open.entrySet()) if (e.getValue()) openDays.add(e.getKey());
+            String mode = service.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+                    .getString("date_fallback", DayPick.WEEK);
+            long pick = DayPick.choose(want, openDays, mode);
+            if (pick < 0) {
+                log("date: " + dateText() + " isn't open and no day shown is - tapping it anyway");
+                chooseDay(0);
+                return;
+            }
+            String asked = dateText();
+            int[] d = DayPick.date(pick);
+            plan.day = d[0];
+            plan.month = d[1];
+            plan.year = d[2];
+            log("date: " + asked + " isn't open - taking " + dateText() + " (" + DayPick.label(mode) + ")");
+            done.append("↪ Date ").append(asked).append(" not open - took ").append(dateText()).append('\n');
+            AccessibilityNodeInfo c = dayCell();
+            if (c == null) {
+                chooseDay(0);
+                return;
+            }
+            inView(c, 0, r -> chooseDay(0));
         });
     }
 
@@ -385,8 +646,12 @@ final class Booker {
     }
 
     static Map<AccessibilityNodeInfo, int[]> dayCells(AccessibilityService service) {
+        return dayCells(Page.nodes(service));
+    }
+
+    /** The same, from the page as just read ({@link Page#nodes}): not read a second time. */
+    static Map<AccessibilityNodeInfo, int[]> dayCells(java.util.List<AccessibilityNodeInfo> nodes) {
         Map<AccessibilityNodeInfo, int[]> out = new HashMap<>();
-        java.util.List<AccessibilityNodeInfo> nodes = Page.nodes(service);
         for (AccessibilityNodeInfo n : nodes) {
             String id = n.getViewIdResourceName();
             String text = Page.label(n);
@@ -398,12 +663,12 @@ final class Booker {
         if (!out.isEmpty()) return out;
         for (AccessibilityNodeInfo n : nodes) {
             // A day cell can be pressed; a plain date in the text (the sevak page's "Seva Date
-            // 17/11/2026") is not a calendar.
-            if (!pressable(n)) continue;
+            // 17/11/2026") is not a calendar. (The words first: asking the page whether a cell can
+            // be pressed costs more, so it is asked only of a cell that holds a date.)
             CharSequence d = n.getContentDescription();
             int[] date = fullDate(d == null ? "" : d.toString());
             if (date == null) date = fullDate(Page.label(n));
-            if (date != null) out.put(n, date);
+            if (date != null && pressable(n)) out.put(n, date);
         }
         if (!out.isEmpty()) return out;
         int[] header = null;
@@ -422,7 +687,9 @@ final class Booker {
     }
 
     private static boolean pressable(AccessibilityNodeInfo n) {
-        return n.isClickable() || n.getParent() != null && n.getParent().isClickable();
+        if (n.isClickable()) return true;
+        AccessibilityNodeInfo p = n.getParent();
+        return p != null && p.isClickable();
     }
 
     private static final String[] MONTHS = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug",
@@ -506,27 +773,121 @@ final class Booker {
 
     private boolean radioDone, boxDone;
 
-    /**
-     * After the date the page loads its slots; the checkbox may come only once a slot is
-     * chosen. So no fixed order and no waiting for one thing: every 80 ms whatever is ready is
-     * done - a slot / radio not chosen yet, the checkbox not ticked - and Continue is pressed
-     * the moment it turns on. Up to 10 s for the page to show what it needs.
-     */
-    private void afterDate() {
-        radioDone = boxDone = false;
-        restStart = SystemClock.uptimeMillis();
-        rest(0);
+    private boolean continueOn() {
+        AccessibilityNodeInfo c = continueButton();
+        return c != null && c.isEnabled();
     }
 
-    private long restStart;
+    /** Page 2 opened again (the retry / test trip): only the checkbox, then Continue. */
+    private boolean secondPass;
 
-    private void rest(int polls) {
+    private void afterDate() {
+        radioDone = false;
+        boxDone = false;
+        restStart = SystemClock.uptimeMillis();
+        // First visit: as build 76 (it worked there) - the slot tapped, then the checkbox.
+        // Page 2 again: the slot is still chosen (a tap would undo it) - only the checkbox.
+        if (!secondPass) first(0);
+        else second(0);
+    }
+
+    // ---- page 2 again (after Back and the deletes, test trips too): only the checkbox -----
+
+    private int secondTries;
+
+    /**
+     * Page 2 opened again keeps the dropdown, the date and the slot: only "I hereby declare" is
+     * ticked and Continue pressed - the slot is never touched. Continue on: pressed at once.
+     */
+    private void second(int polls) {
+        if (continueOn()) {
+            log("continue: on - pressing it");
+            pressContinue(0);
+            return;
+        }
+        AccessibilityNodeInfo box = findBox();
+        if (box == null) {
+            if (polls < 50) later(() -> second(polls + 1), 80); // up to 4 s for it to draw
+            else stop("✗ Page 2 again: no checkbox found");
+            return;
+        }
+        secondTries = 0;
+        log("checkbox: found after " + (SystemClock.uptimeMillis() - restStart) + " ms - ticking it");
+        tickAgain(box);
+    }
+
+    /**
+     * One try, then up to 1.5 s for Continue to come on. Not on: the screen is looked at - the
+     * box already looks ticked: only waited for (a second tap would untick it); else tried
+     * again another way (click, tap on it, tap its left edge).
+     */
+    private void tickAgain(AccessibilityNodeInfo box) {
+        secondTries++;
+        Page.Before before = new Page.Before(service);
+        if (secondTries == 1) {
+            log("checkbox: clicking it");
+            box.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            afterTickAgain(box, before);
+            return;
+        }
+        inView(box, 0, at -> {
+            int x = secondTries == 2 ? at.centerX() : at.left + at.height() / 2;
+            log("checkbox: tapping it at " + x + "," + at.centerY());
+            tap(x, at.centerY());
+            afterTickAgain(box, before);
+        });
+    }
+
+    private void afterTickAgain(AccessibilityNodeInfo box, Page.Before before) {
+        waitFor(() -> continueOn() || Page.popup(service, before) != null, 1500, seen -> {
+            if (continueOn()) {
+                log("checkbox: ticked - Continue on ✓");
+                done.append("✓ Checkbox ticked\n");
+                pressContinue(0);
+                return;
+            }
+            if (Page.popup(service, before) != null) {
+                afterTickPopup(before, () -> afterTickAgain(box, new Page.Before(service)));
+                return;
+            }
+            if (secondTries >= 3) {
+                stop("✗ Page 2 again: Continue stayed off after ticking the checkbox 3 ways");
+                return;
+            }
+            int g = gen;
+            inView(box, 0, at -> SlotLook.shot(service, hideOverlays, bmp -> {
+                if (!running || g != gen) {
+                    if (bmp != null) bmp.recycle();
+                    return;
+                }
+                boolean looksTicked = false;
+                if (bmp != null) {
+                    int coloured = SlotLook.colouredIn(bmp, new Rect(0, at.top, bmp.getWidth(), at.bottom));
+                    bmp.recycle();
+                    looksTicked = SlotLook.ticked(coloured, at.height());
+                    log("screen: checkbox looks " + (looksTicked ? "ticked" : "empty") + " (" + coloured + " coloured px)");
+                }
+                if (looksTicked) {
+                    waitFor(this::continueOn, 3000, on -> {
+                        if (on) pressContinue(0);
+                        else stop("✗ Page 2 again: checkbox ticked but Continue stayed off");
+                    });
+                } else {
+                    tickAgain(box);
+                }
+            }));
+        });
+    }
+
+    // ---- page 2, first visit: whatever is ready is done, every 80 ms (as in build 76) ----
+
+    private void first(int polls) {
         if (!radioDone) {
             AccessibilityNodeInfo r = findRadio();
             if (r != null) {
                 radioDone = true;
                 log("slot: ready after " + (SystemClock.uptimeMillis() - restStart) + " ms");
-                chooseRadio(r, () -> rest(0));
+                chooseRadio(r, () -> first(0));
                 return;
             }
         }
@@ -539,14 +900,18 @@ final class Booker {
                     done.append("✓ Checkbox (already ticked)\n");
                 } else {
                     log("checkbox: ready after " + (SystemClock.uptimeMillis() - restStart) + " ms");
-                    tickIt(b, () -> rest(0));
+                    tickFirst(b, () -> first(0));
                     return;
                 }
             }
         }
+        // TTD keeps Continue on all the time (it checks the form when pressed): pressed only
+        // once the slot and the checkbox are done - or after 3 s with none drawn.
+        long waited = SystemClock.uptimeMillis() - restStart;
         AccessibilityNodeInfo cont = continueButton();
-        if (cont != null && cont.isEnabled()) {
+        if (cont != null && cont.isEnabled() && (boxDone || waited >= 3000) && (radioDone || boxDone || waited >= 3000)) {
             if (!radioDone) log("slot: none on the page");
+            if (!boxDone) log("checkbox: none on the page");
             pressContinue(0);
             return;
         }
@@ -555,8 +920,26 @@ final class Booker {
                     + (boxDone ? "" : " - no checkbox found"));
             return;
         }
-        later(() -> rest(polls + 1), 80);
+        later(() -> first(polls + 1), 80);
     }
+
+    /**
+     * The checkbox ticked with ONE action: a click, or a tap only if the click is refused. TTD's
+     * checkbox doesn't report the tick (it reads empty after it), so a second try would untick it.
+     */
+    private void tickFirst(AccessibilityNodeInfo b, Runnable then) {
+        if (b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            log("checkbox: clicked once (it doesn't report the tick - not tried again)");
+        } else {
+            Rect r = visible(b);
+            if (r != null) tap(r.centerX(), r.centerY());
+            log("checkbox: click refused - tapped once" + (r == null ? " (not on screen ✗)" : " at " + r.centerX() + "," + r.centerY()));
+        }
+        done.append("✓ Checkbox ticked (once)\n");
+        later(then, 250);
+    }
+
+    private long restStart;
 
     private AccessibilityNodeInfo continueButton() {
         AccessibilityNodeInfo button = null;
@@ -584,27 +967,97 @@ final class Booker {
     }
 
     /** Ticks the checkbox where it is: a click, else a tap on what you see; then {@code then}. */
-    private void tickIt(AccessibilityNodeInfo b, Runnable then) {
+    /**
+     * Ticks the checkbox; it counts as ticked when it reads ticked OR Continue comes on - on
+     * page 2 opened again TTD keeps reporting it empty after it took the tick, and a second
+     * tap would untick it.
+     */
+    private void tickIt(AccessibilityNodeInfo b, Runnable next) {
+        // Ticking it may bring a pop-up (the instructions to agree to): handled before going on.
+        Page.Before beforeTick = new Page.Before(service);
+        Runnable then = () -> afterTickPopup(beforeTick, next);
         log("checkbox: clicking it (where it is)");
         b.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        waitFor(() -> isChecked(b), 600, ok -> {
+        waitFor(() -> isChecked(b) || continueOn(), 600, ok -> {
             if (ok) {
                 log("checkbox: ticked ✓");
                 done.append("✓ Checkbox ticked\n");
                 then.run();
                 return;
             }
-            Rect r = visible(b);
-            if (r != null) {
+            // Brought on screen first (page 2 may open scrolled to the top), then tapped where drawn.
+            inView(b, 0, r -> {
                 log("checkbox: click didn't tick it - tapping it at " + r.centerX() + "," + r.centerY());
                 tap(r.centerX(), r.centerY());
-            }
-            waitFor(() -> isChecked(b), 600, ok2 -> {
-                log("checkbox: " + (ok2 ? "ticked ✓" : "still not ticked ✗"));
-                done.append(ok2 ? "✓ Checkbox ticked\n" : "✗ Checkbox not ticked\n");
-                then.run();
+                waitFor(() -> isChecked(b) || continueOn(), 600, ok2 -> {
+                    if (ok2) {
+                        log("checkbox: ticked ✓");
+                        done.append("✓ Checkbox ticked\n");
+                        then.run();
+                        return;
+                    }
+                    // Its square is drawn at its left edge: one tap there last.
+                    Rect l = visible(b);
+                    if (l != null) {
+                        log("checkbox: still not ticked - tapping its left edge at " + (l.left + l.height() / 2) + "," + l.centerY());
+                        tap(l.left + l.height() / 2, l.centerY());
+                    }
+                    waitFor(() -> isChecked(b) || continueOn(), 700, ok3 -> {
+                        log("checkbox: " + (ok3 ? "ticked ✓" : "still not ticked ✗"));
+                        done.append(ok3 ? "✓ Checkbox ticked\n" : "✗ Checkbox not ticked\n");
+                        then.run();
+                    });
+                });
             });
         });
+    }
+
+    /**
+     * After the checkbox: a pop-up it brings (seen up to 2.6 s, unless Continue comes on) is
+     * accepted only by a button that accepts - I agree, Agree, Accept, OK, Proceed, Continue,
+     * Yes - never an unnamed one or a close ✕. Without one it is left for you, its buttons logged.
+     */
+    private void afterTickPopup(Page.Before before, Runnable then) {
+        waitFor(() -> continueOn() || Page.popup(service, before) != null, 2600, seen -> {
+            Page.Popup p = Page.popup(service, before);
+            if (p == null) {
+                then.run();
+                return;
+            }
+            String l = p.button == null ? "" : Page.label(p.button);
+            if (p.button != null && isAccept(l)) {
+                log("checkbox: a pop-up came (" + p.how + ") - pressing \"" + l + "\"");
+                click(p.button);
+                done.append("✓ Pop-up after the checkbox: ").append(l).append('\n');
+                later(then, 400);
+                return;
+            }
+            log("checkbox: a pop-up came (" + p.how + ") with no accept button - left for you. Its buttons: "
+                    + newButtons(before));
+            done.append("? Pop-up after the checkbox left open (no accept button)\n");
+            then.run();
+        });
+    }
+
+    private static boolean isAccept(String label) {
+        String t = norm(label);
+        return t.equals("ok") || t.equals("okay") || t.equals("yes") || t.equals("agree") || t.equals("i agree")
+                || t.equals("accept") || t.equals("i accept") || t.equals("proceed") || t.equals("continue")
+                || t.startsWith("i agree ") || t.startsWith("accept ") || t.startsWith("agree ");
+    }
+
+    /** The buttons that came with the pop-up (for the report): words and place. */
+    private String newButtons(Page.Before before) {
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (AccessibilityNodeInfo node : Page.nodes(service)) {
+            if (!node.isClickable() || before.clickables.contains(Page.key(node))) continue;
+            Rect r = Page.bounds(node);
+            sb.append(n++ == 0 ? "" : ", ").append('"').append(Page.label(node)).append("\" @")
+                    .append(r.centerX()).append(',').append(r.centerY());
+            if (n >= 8) break;
+        }
+        return n == 0 ? "none reported" : sb.toString();
     }
 
     /** The radio / slot to choose (your words, else the first), or null when none is shown yet. */
@@ -692,7 +1145,7 @@ final class Booker {
         later(() -> {
             log("checkbox: clicking it (where it is)");
             b.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-            waitFor(() -> isChecked(b), 800, ok -> {
+            waitFor(() -> isChecked(b) || continueOn(), 800, ok -> {
                 if (!ok) {
                     // A real tap on what you see (its label, when the box itself is hidden).
                     Rect r = visible(b);
@@ -700,7 +1153,7 @@ final class Booker {
                         log("checkbox: click didn't tick it - tapping it at " + r.centerX() + "," + r.centerY());
                         tap(r.centerX(), r.centerY());
                     }
-                    waitFor(() -> isChecked(b), 800, ok2 -> {
+                    waitFor(() -> isChecked(b) || continueOn(), 800, ok2 -> {
                         if (!ok2) {
                             stop("✗ The checkbox didn't tick");
                             return;
@@ -858,7 +1311,7 @@ final class Booker {
                 waitFor(this::isSevakPage, 3000, sevaks -> {
                     if (sevaks) {
                         done.append("• Moved to the sevak page\n");
-                        sevaks();
+                        atSevakPage("came after Continue");
                     } else {
                         finish(onSevaks);
                     }
@@ -870,9 +1323,13 @@ final class Booker {
     }
 
     private void finish(boolean onSevaks) {
+        // As build 76: still here while a Continue shows - page 3 is handed over only once the
+        // sevak page is seen (a calendar hidden behind a message never counts as page 3).
         boolean stillHere = onSevaks ? isSevakPage() || !findBoxes().isEmpty() && continueShown()
                 : continueShown();
         done.append(stillHere ? "• Stayed on this page\n" : "• Moved to the next screen\n");
+        // Past the slot page (the sevak page not seen in 3 s, or another screen): Tick may go on.
+        if (!onSevaks && !stillHere) handedOver = true;
         stop("Done in " + (SystemClock.uptimeMillis() - start) + " ms");
     }
 
@@ -892,8 +1349,11 @@ final class Booker {
     private boolean isSevakPage() {
         AccessibilityNodeInfo cont = continueButton();
         if (cont == null || cont.isEnabled() || !dayCells().isEmpty()) return false;
-        for (AccessibilityNodeInfo b : findBoxes()) if (!b.isChecked()) return true;
-        return false;
+        boolean empty = false;
+        for (AccessibilityNodeInfo b : findBoxes()) if (!b.isChecked()) empty = true;
+        // Page 2 with its calendar hidden (a message over it) and "I hereby declare" empty is
+        // never the sevak page: Tick there would untick the declaration.
+        return empty && PageKind.decide(PageKind.read(service)) == PageKind.Kind.TICKING;
     }
 
     private void sevaks() {
@@ -974,35 +1434,51 @@ final class Booker {
     // ---- the dropdown's options, for the form ---------------------------------------------
 
     /**
-     * Every option in the page's dropdown (opening it if it is closed), for you to choose
-     * from. Empty when the page has no dropdown.
+     * What each of the four dropdowns shows now (Seva State ... Seva Type; "" where the page has
+     * none) - read only, nothing is clicked: the form's "keep what the page has".
      */
     static void options(AccessibilityService service, Handler handler, Consumer<java.util.List<String>> done) {
-        java.util.List<String> now = optionTexts(service);
-        if (!now.isEmpty()) {
-            done.accept(now);
-            return;
+        java.util.List<String> now = new java.util.ArrayList<>();
+        for (int i = 0; i < LEVELS.length; i++) {
+            AccessibilityNodeInfo f = fieldFor(service, i);
+            now.add(f == null ? "" : Page.label(f));
         }
-        AccessibilityNodeInfo field = null;
-        for (AccessibilityNodeInfo n : Page.nodes(service)) {
-            String cls = String.valueOf(n.getClassName());
-            String role = Page.role(n).toLowerCase(Locale.ROOT);
-            if (cls.endsWith("EditText") || role.contains("combobox") || role.contains("textfield")) {
-                field = n;
-                break;
-            }
-        }
+        done.accept(now);
+    }
+
+    /**
+     * The options of dropdown {@code level}, for the form to choose from: its list is opened on
+     * the page, read, and closed again with a second click on its box (the choice stays).
+     */
+    static void readOptions(AccessibilityService service, Handler handler, int level,
+                            Consumer<java.util.List<String>> done) {
+        readOptions(service, handler, level, done, 0);
+    }
+
+    private static void readOptions(AccessibilityService service, Handler handler, int level,
+                                    Consumer<java.util.List<String>> done, int tries) {
+        AccessibilityNodeInfo field = fieldFor(service, level);
         if (field == null) {
-            done.accept(now);
+            done.accept(new java.util.ArrayList<>());
             return;
         }
-        field.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        if (!field.isVisibleToUser() && tries < 6) { // scrolled out of view: brought on screen first
+            field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+            handler.postDelayed(() -> readOptions(service, handler, level, done, tries + 1), 250);
+            return;
+        }
+        if (itemsBelow(service, field).isEmpty()) field.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         long until = SystemClock.uptimeMillis() + 1500;
         Runnable[] poll = new Runnable[1];
         poll[0] = () -> {
-            java.util.List<String> got = optionTexts(service);
-            if (!got.isEmpty() || SystemClock.uptimeMillis() > until) done.accept(got);
-            else handler.postDelayed(poll[0], 100);
+            AccessibilityNodeInfo f = fieldFor(service, level);
+            java.util.List<String> got = f == null ? new java.util.ArrayList<>() : labels(itemsBelow(service, f));
+            if (got.isEmpty() && SystemClock.uptimeMillis() <= until) {
+                handler.postDelayed(poll[0], 100);
+                return;
+            }
+            if (f != null && !got.isEmpty()) f.performAction(AccessibilityNodeInfo.ACTION_CLICK); // closes it
+            done.accept(got);
         };
         handler.postDelayed(poll[0], 150);
     }
