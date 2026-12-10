@@ -266,7 +266,37 @@ public class MainActivity extends Activity {
         }));
     }
 
+    /** The phones from the last load, so the map can plot the ones with a location. */
+    private JSONArray lastDevices;
+
+    /** Opens every phone that has shared a location on one map (MapActivity). */
+    private void openAllOnMap() {
+        JSONArray pts = new JSONArray();
+        if (lastDevices != null) {
+            for (int i = 0; i < lastDevices.length(); i++) {
+                JSONObject d = lastDevices.optJSONObject(i);
+                if (d == null || d.isNull("lat") || d.isNull("lon")) continue;
+                try {
+                    String fix = d.isNull("loc_at") ? "" : " · located " + seen(d.optString("loc_at", ""));
+                    pts.put(new JSONObject()
+                            .put("lat", d.optDouble("lat")).put("lon", d.optDouble("lon"))
+                            .put("who", d.optString("email", "?")).put("model", d.optString("model", ""))
+                            .put("seen", seen(d.optString("last_seen", "")) + fix)
+                            .put("online", isOnline(d))
+                            .put("acc", d.optDouble("loc_acc", -1)));
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (pts.length() == 0) {
+            Toast.makeText(this, "No phone has shared a location yet", Toast.LENGTH_LONG).show();
+            return;
+        }
+        startActivity(new android.content.Intent(this, MapActivity.class).putExtra("pts", pts.toString()));
+    }
+
     private void showDevices(JSONArray arr, JSONObject status) {
+        lastDevices = arr;
         boolean again = listShown && listPage != null; // a refresh: the page stays, its list is redrawn
         int keepY = again && listScroll != null ? listScroll.getScrollY() : 0;
         boolean stopAll = status != null && status.optBoolean("stop_all", false);
@@ -313,6 +343,14 @@ public class MainActivity extends Activity {
         LinearLayout actions = ui.buttonRow(all, again2);
         actions.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), 0);
         listBox.addView(actions);
+        // 🗺 All phones on one map (those that have shared a location).
+        TextView map = ui.goldPill("🗺 Map of all phones");
+        map.setOnClickListener(v -> openAllOnMap());
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.setMargins(ui.dp(16), ui.dp(12), ui.dp(16), 0);
+        listBox.addView(map, mlp);
+
         TextView registry = ui.primary("🧾 Sevak Registry");
         registry.setOnClickListener(v -> startActivity(new android.content.Intent(this, RegistryActivity.class)));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
