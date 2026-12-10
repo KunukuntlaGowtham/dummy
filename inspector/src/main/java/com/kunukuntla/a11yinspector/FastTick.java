@@ -249,6 +249,11 @@ final class FastTick {
             Toast.makeText(service, "🔒 Sign in first - open the app", Toast.LENGTH_LONG).show();
             return;
         }
+        // 📍 Location is required to run (the admin's setting), turned on in the app's screen.
+        if (!Locator.ok(service)) {
+            Toast.makeText(service, "📍 " + Locator.missing(service) + " - open Gowtham", Toast.LENGTH_LONG).show();
+            return;
+        }
         // The admin stopped this phone, or turned ⚡ off.
         if (License.stopped(service)) {
             Toast.makeText(service, License.adminMessage(service), Toast.LENGTH_LONG).show();

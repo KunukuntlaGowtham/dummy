@@ -100,6 +100,13 @@ public class MainActivity extends Activity {
             return;
         }
         Auth.refreshIfNeeded(this);
+        // 📍 Signed in, but location isn't on yet (shared with the admin, required to run): its gate first.
+        if (!Locator.ok(this)) {
+            onLocationGate = true;
+            setContentView(locationPage());
+            return;
+        }
+        Locator.report(this, false);
         openedAt = android.os.SystemClock.uptimeMillis();
 
         LinearLayout page = new LinearLayout(this);
@@ -281,6 +288,12 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         wake();
+        // On the location gate: open the app the moment location is allowed (back from Settings), or
+        // go to sign-in if signed out.
+        if (onLocationGate) {
+            if (Locator.ok(this) || !Auth.signedIn(this)) recreate();
+            return;
+        }
         // Signed out meanwhile (here, or the server ended the session / licence): back to sign-in.
         if ((status != null) != Auth.signedIn(this)) {
             recreate();
@@ -1449,22 +1462,48 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    /** Settings: who is signed in, and Sign out. */
+    /** Settings: who is signed in, the location shared with the admin, Check now, and Sign out. */
     private View account() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         String who = Auth.email(this);
         box.addView(ui.row("👤", 0x5856D6, who.isEmpty() ? "Signed in" : who, "Signed in", null, null));
+        // 📍 Location, shared with the admin - always shown, so the person always knows.
+        boolean locOk = Locator.ok(this);
+        String locState = !locOk ? Locator.missing(this)
+                : Locator.fine(this) ? "On · exact location" : "On · approximate";
+        box.addView(ui.row("📍", 0xEF6C00, "Location shared with the admin", locState, null, null));
+        if (locOk && !Locator.background(this)) {
+            box.addView(ui.pad(ui.body("The admin sees your location while the app is open. To share it while the "
+                    + "app is closed too, set this app's Location to \"Allow all the time\" in the phone's Settings.")));
+        }
+
+        TextView check = ui.tonal("🔄 Check now");
+        check.setOnClickListener(v -> {
+            check.setEnabled(false);
+            check.setAlpha(0.5f);
+            Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show();
+            Auth.check(this, ok -> {
+                Locator.report(this, true);
+                Toast.makeText(this, ok ? "✓ Checked just now - signed in for the next 3 hours offline"
+                        : "Couldn't reach the server - try on the internet", Toast.LENGTH_LONG).show();
+                recreate();
+            });
+        });
+
         TextView out = ui.destructive("Sign out");
         out.setOnClickListener(v -> {
             Auth.signOut(this);
             Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show();
             recreate();
         });
-        LinearLayout p = ui.pad(ui.body("Checked with Supabase every 15 min"
+        LinearLayout p = ui.pad(ui.body("Checked with Supabase every 3 hours"
                 + (License.enforced() ? " (and this phone's licence renewed daily)" : "")
-                + "; without internet for 24 h the app locks until it's online again. Signed out, the round buttons don't work."), out);
-        ((LinearLayout.LayoutParams) out.getLayoutParams()).topMargin = ui.dp(10);
+                + "; without internet for 24 h the app locks until it's online again. 🔄 Check now checks straight away, "
+                + "so it stays signed in. Your location is shared with the admin and is needed to use the app; "
+                + "signing out turns it off."), check, out);
+        ((LinearLayout.LayoutParams) check.getLayoutParams()).topMargin = ui.dp(10);
+        ((LinearLayout.LayoutParams) out.getLayoutParams()).topMargin = ui.dp(8);
         box.addView(p);
         return box;
     }
@@ -1896,6 +1935,127 @@ public class MainActivity extends Activity {
         dawn.addView(scroll, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         return dawn;
+    }
+
+    /** The permission request's answer comes back to {@link #onRequestPermissionsResult}. */
+    private static final int REQ_LOCATION = 71;
+    /** Signed in, but location isn't on yet: this gate is shown until it is. */
+    private boolean onLocationGate;
+
+    /**
+     * Signed in, but location isn't allowed yet. It is shared with the admin and required to use
+     * the app, so this screen tells the person plainly and asks for it (Android's own prompt, or
+     * the phone's settings), before anything else. They can sign out instead.
+     */
+    private View locationPage() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_VERTICAL);
+        page.setPadding(ui.dp(20), ui.dp(24), ui.dp(20), ui.dp(24));
+        page.setClipChildren(false);
+        page.setClipToPadding(false);
+
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ui.dp(88), ui.dp(88));
+        llp.gravity = Gravity.CENTER_HORIZONTAL;
+        llp.topMargin = ui.dp(12);
+        badgeView = badge(88);
+        page.addView(emblem(badgeView), llp);
+
+        TextView title = ui.display("Gowtham", 30, ui.accent);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, ui.dp(16), 0, 0);
+        goldLetters(title);
+        page.addView(title);
+        TextView sub = ui.text("📍 Location", 15, ui.text2, false);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, ui.dp(6), 0, ui.dp(18));
+        page.addView(sub);
+
+        LinearLayout box = ui.cardBox();
+        box.setPadding(ui.dp(18), ui.dp(20), ui.dp(18), ui.dp(18));
+        box.setElevation(ui.dp(6));
+        TextView head = ui.text("Your location is shared with the admin", 17, ui.text, true);
+        box.addView(head);
+        TextView body = ui.text("The admin can see who is using Gowtham, on which phone, and where the phone is. "
+                + "Location is needed to use the app. Allow it below, or sign out instead.", 14, ui.text2, false);
+        body.setPadding(0, ui.dp(8), 0, ui.dp(2));
+        box.addView(body);
+        TextView message = ui.text(Locator.servicesOn(this) ? "" : "Location is turned off on this phone - turn it on.",
+                13.5f, ui.orange, false);
+        message.setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(4));
+        box.addView(message);
+
+        TextView allow = ui.primary(Locator.permission(this) ? "Turn location on" : "Allow location");
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = ui.dp(6);
+        allow.setOnClickListener(v -> {
+            Locator.setConsent(this, true);
+            if (!Locator.permission(this)) {
+                requestPermissions(Locator.foregroundPermissions(), REQ_LOCATION);
+            } else if (!Locator.servicesOn(this)) {
+                openLocationSettings();
+                message.setText("Turn location on, then come back to this screen.");
+            } else {
+                Locator.report(this, true);
+                recreate();
+            }
+        });
+        box.addView(allow, blp);
+
+        TextView appSettings = ui.tonal("Open app settings");
+        appSettings.setOnClickListener(v -> openAppSettings());
+        TextView out = ui.tonal("Sign out");
+        out.setOnClickListener(v -> {
+            Auth.signOut(this);
+            recreate();
+        });
+        LinearLayout more = ui.buttonRow(appSettings, out);
+        more.setPadding(0, ui.dp(10), 0, 0);
+        box.addView(more);
+        page.addView(box);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipChildren(false);
+        scroll.addView(page);
+        insets(scroll, null, 0);
+        Ornament.Dawn dawn = new Ornament.Dawn(this, ui.density);
+        living.add(dawn);
+        dawn.addView(scroll, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        return dawn;
+    }
+
+    private void openLocationSettings() {
+        try {
+            startActivity(new android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        } catch (RuntimeException e) {
+            openAppSettings();
+        }
+    }
+
+    private void openAppSettings() {
+        try {
+            startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", getPackageName(), null)));
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "Open Settings → Apps → Gowtham → Permissions → Location", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode != REQ_LOCATION) return;
+        if (Locator.permission(this)) {
+            Locator.report(this, true);
+            recreate();
+        } else {
+            Toast.makeText(this, "📍 Location is needed to use Gowtham - allow it, or Open app settings → Permissions",
+                    Toast.LENGTH_LONG).show();
+            if (onLocationGate) recreate();
+        }
     }
 
     private TextView fieldLabel(String s) {
