@@ -191,13 +191,17 @@ public class InspectorService extends AccessibilityService {
      * (only Stop of a run already going). Signed in: the session is renewed when it's due.
      */
     private boolean locked() {
-        if (Auth.signedIn(this)) {
-            Auth.refreshIfNeeded(this);
-            return false;
-        }
         boolean running = scanning || deleting() || pendingTick != null || retrying || AutoFlow.goActive
                 || (ticker != null && ticker.isRunning()) || (clearer != null && clearer.isRunning())
                 || (booker != null && booker.isRunning());
+        if (Auth.signedIn(this)) {
+            Auth.refreshIfNeeded(this);
+            // 📍 Location is required to run (the admin's setting): allow a run already going to
+            // finish, but a new press needs it. The app's screen is where it is turned on.
+            if (running || Locator.ok(this)) return false;
+            Toast.makeText(this, "📍 " + Locator.missing(this) + " - open Gowtham", Toast.LENGTH_LONG).show();
+            return true;
+        }
         if (running) return false;
         if (Auth.offlineTooLong(this)) {
             Toast.makeText(this, "🔒 Not checked online - checking now (needs internet)…", Toast.LENGTH_SHORT).show();
@@ -447,8 +451,8 @@ public class InspectorService extends AccessibilityService {
 
     private void checkPage() {
         if (destroyed || pageBadge == null) return;
-        if (!Auth.signedIn(this)) {
-            pageBadge.setVisibility(View.GONE); // locked: nothing is read or started by itself
+        if (!Auth.signedIn(this) || !Locator.ok(this)) {
+            pageBadge.setVisibility(View.GONE); // locked (or location off): nothing is read or started by itself
             return;
         }
         android.content.SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);

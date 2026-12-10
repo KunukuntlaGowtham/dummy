@@ -58,8 +58,12 @@ final class Auth {
 
     /** Without reaching Supabase for this long, the app locks until it is online again. */
     static final long OFFLINE_LIMIT_MS = 24L * 60 * 60 * 1000;
-    /** How often the account is checked with Supabase in the background. */
-    static final long CHECK_EVERY_MS = 15L * 60 * 1000;
+    /**
+     * How often the account is checked with Supabase in the background: every 3 hours (the app
+     * still works offline until {@link #OFFLINE_LIMIT_MS}, so this never locks anyone out on its
+     * own). "Check now" in the app checks straight away without waiting for this.
+     */
+    static final long CHECK_EVERY_MS = 3L * 60 * 60 * 1000;
 
     /** A session is kept (signed in, not signed out since) - checked online or not. */
     static boolean hasSession(Context c) {
@@ -258,6 +262,8 @@ final class Auth {
         }
         call(c, "/rest/v1/devices?on_conflict=user_id,device_id", row, access,
                 "resolution=merge-duplicates,return=minimal", (code, json) -> new Result(code < 300, ""), r -> { });
+        // Also the licence row (model, Android, build and - once allowed - location) for the admin app.
+        Locator.report(c, false);
     }
 
     /** What a raw call answered: HTTP code (0 = no connection) and its JSON body (maybe null). */

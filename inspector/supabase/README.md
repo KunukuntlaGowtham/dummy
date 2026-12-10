@@ -4,6 +4,12 @@
 
 That is all. Then install the new APK and sign in.
 
+**For remote control and the admin app**, also run `admin_controls.sql`, then `location.sql`
+(in that order), the same way. `location.sql` adds each phone's model, Android version, app
+build and - once the person has allowed it - its location, all shown in the admin app. The app
+tells each person their location is shared with the admin and will not run until they allow it.
+Everyday commands to see where phones are, are at the bottom of `location.sql`.
+
 What protects the app:
 - Only emails on the list can make an account (everyone who has one now is put on it for you).
 - After sign-in and every 15 minutes the app asks the server (`check_license`): is this login on the list,

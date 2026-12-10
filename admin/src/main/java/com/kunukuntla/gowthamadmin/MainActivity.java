@@ -470,6 +470,35 @@ public class MainActivity extends Activity {
             v.addView(said);
         }
 
+        // 📱 Android version and app build.
+        String android = d.optString("android", ""), app = d.optString("app_version", "");
+        if (!android.isEmpty() || !app.isEmpty()) {
+            String info = (android.isEmpty() ? "" : "Android " + android)
+                    + (app.isEmpty() ? "" : (android.isEmpty() ? "" : " · ") + "build " + app);
+            TextView av = ui.text("📱 " + info, 12.5f, ui.text2, false);
+            av.setPadding(0, ui.dp(4), 0, 0);
+            v.addView(av);
+        }
+
+        // 📍 Where the phone is, if it has shared a location.
+        if (d.has("lat") && !d.isNull("lat") && d.has("lon") && !d.isNull("lon")) {
+            final double lat = d.optDouble("lat"), lon = d.optDouble("lon");
+            double acc = d.optDouble("loc_acc", -1);
+            String within = acc > 0 ? " · ±" + Math.round(acc) + " m" : "";
+            TextView loc = ui.text("📍 " + fmt(lat) + ", " + fmt(lon) + within + "  ·  " + seen(d.optString("loc_at", "")),
+                    12.5f, ui.goldLight, false);
+            loc.setPadding(0, ui.dp(4), 0, 0);
+            v.addView(loc);
+            TextView map = ui.text("🗺  Open in Maps", 13, 0xFF2EC4E8, true);
+            map.setPadding(0, ui.dp(3), 0, ui.dp(1));
+            map.setOnClickListener(x -> openMap(lat, lon));
+            v.addView(map);
+        } else {
+            TextView loc = ui.text("📍 No location shared yet", 12.5f, ui.text2, false);
+            loc.setPadding(0, ui.dp(4), 0, 0);
+            v.addView(loc);
+        }
+
         // Stop / Allow, Message, Block.
         TextView stop = stopped ? ui.goldPill("▶ Allow") : ui.destructive("⛔ Stop");
         stop.setOnClickListener(x -> setDevice(deviceId, !stopped, off, message,
@@ -662,6 +691,22 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(title).setMessage(text)
                 .setPositiveButton("Yes", (d, w) -> yes.run())
                 .setNegativeButton("Cancel", null).show();
+    }
+
+    /** A latitude or longitude to 6 places (about 10 cm), without a trailing-zero mess. */
+    private static String fmt(double v) {
+        return String.format(java.util.Locale.ROOT, "%.6f", v);
+    }
+
+    /** Opens this phone's spot in Maps (or the browser) on the admin's phone. */
+    private void openMap(double lat, double lon) {
+        String q = fmt(lat) + "," + fmt(lon);
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=" + q)));
+        } catch (RuntimeException e) {
+            Toast.makeText(this, q, Toast.LENGTH_LONG).show();
+        }
     }
 
     private JSONObject obj(Object... kv) {
