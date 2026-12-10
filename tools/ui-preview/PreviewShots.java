@@ -46,6 +46,27 @@ public class PreviewShots {
                 .putLong("verified_at", now).putLong("seen_at", now).putLong("expires_at", now + 3_600_000)
                 .putString("email", "you@example.com").commit();
         c.getSharedPreferences("license", 0).edit().putLong("yes_at", now).putLong("seen", now).commit();
+        locationGranted(c, true); // the signed-in screens render as if location is allowed
+    }
+
+    /** Grant (or deny) location + consent + services, so the app runs (or shows the location gate). */
+    static void locationGranted(Context c, boolean on) {
+        org.robolectric.shadows.ShadowApplication sa =
+                org.robolectric.Shadows.shadowOf((android.app.Application) c.getApplicationContext());
+        String[] perms = {android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                android.Manifest.permission.ACCESS_BACKGROUND_LOCATION};
+        if (on) sa.grantPermissions(perms);
+        else sa.denyPermissions(perms);
+        c.getSharedPreferences("location", 0).edit().putBoolean("consent", on).commit();
+        try {
+            android.location.LocationManager lm =
+                    (android.location.LocationManager) c.getSystemService(Context.LOCATION_SERVICE);
+            org.robolectric.shadows.ShadowLocationManager slm = org.robolectric.Shadows.shadowOf(lm);
+            slm.setLocationEnabled(on);
+            slm.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, on);
+        } catch (Throwable ignored) {
+        }
     }
 
     static void save(Bitmap b, String name) throws Exception {
@@ -199,6 +220,10 @@ public class PreviewShots {
             ui.edit().putInt("open_tab", tab).commit();
             screen(openSettled().getWindow().getDecorView(), names[tab - 1]);
         }
+        // 📍 Signed in, but location not allowed yet: the gate that asks for it.
+        locationGranted(app, false);
+        screen(openSettled().getWindow().getDecorView(), "g-location");
+        locationGranted(app, true);
     }
 
     /** The colour themes: ✅ Ready in each, then Sandal Light's problems card and ⚙ Settings (the picker) in two of them. */
