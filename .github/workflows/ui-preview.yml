@@ -107,7 +107,7 @@ jobs:
               systemProperty("shots.dir", rootProject.file("shots").absolutePath)
               maxHeapSize = "3g"
               testLogging {
-                  events("failed")
+                  events("passed", "failed") // the list shows each check that ran
                   showStackTraces = true
                   exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
               }
