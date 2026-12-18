@@ -72,10 +72,7 @@ public class MainActivity extends Activity {
         ui = new Ui(this);
         super.onCreate(b);
         bars();
-        SharedPreferences sp = prefs();
-        token = sp.getString("access", "");
-        refresh = sp.getString("refresh", "");
-        expiresAt = sp.getLong("expires", 0);
+        reloadSession();
         if (refresh.isEmpty()) {
             showLogin();
         } else {
@@ -88,9 +85,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** The app is on the screen: the background check stays quiet (the list shows the requests itself). */
+    static volatile boolean foreground;
+
     @Override
     protected void onResume() {
         super.onResume();
+        foreground = true;
         wake();
         main.removeCallbacks(autoRefresh);
         main.postDelayed(autoRefresh, REFRESH_MS);
@@ -101,6 +102,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        foreground = false;
         main.removeCallbacks(autoRefresh);
         main.removeCallbacks(shineLoop);
     }
@@ -191,36 +193,35 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    /** A new access token from the kept refresh token (sign-ins last an hour; this keeps you in). */
+    /**
+     * The kept sign-in, renewed when it is about to end (sign-ins last an hour; this keeps you in).
+     * Through {@link Session}, which the background check shares: never two renewals at once.
+     */
     private void renew(java.util.function.Consumer<Boolean> done) {
         new Thread(() -> {
-            boolean ok = false;
-            try {
-                HttpURLConnection c = open("/auth/v1/token?grant_type=refresh_token", null,
-                        new JSONObject().put("refresh_token", refresh));
-                int code = c.getResponseCode();
-                String s = read(c);
-                c.disconnect();
-                ok = code == 200 && keepSession(new JSONObject(s));
-            } catch (Exception ignored) {
-            }
-            boolean r = ok;
-            main.post(() -> done.accept(r));
+            boolean ok = Session.ensure(this, false, null);
+            main.post(() -> {
+                reloadSession();
+                done.accept(ok);
+            });
         }).start();
     }
 
+    /** This screen's copy of the sign-in, read again (the background check may have renewed it). */
+    private void reloadSession() {
+        token = Session.access(this);
+        refresh = Session.refresh(this);
+        expiresAt = Session.expires(this);
+    }
+
     private boolean keepSession(JSONObject j) {
-        String a = j.optString("access_token", "");
-        if (a.isEmpty()) return false;
-        token = a;
-        refresh = j.optString("refresh_token", refresh);
-        expiresAt = System.currentTimeMillis() + j.optLong("expires_in", 3600) * 1000;
-        prefs().edit().putString("access", token).putString("refresh", refresh).putLong("expires", expiresAt).apply();
-        return true;
+        boolean ok = Session.keep(this, j);
+        reloadSession();
+        return ok;
     }
 
     private void signOut() {
-        prefs().edit().remove("access").remove("refresh").remove("expires").apply();
+        Session.clear(this);
         token = "";
         refresh = "";
         showLogin();
@@ -244,8 +245,8 @@ public class MainActivity extends Activity {
         busy = true;
         if (fresh) setContentView(loadingView("Loading phones…"));
         rpc("admin_status", new JSONObject(), (sc, sa, status) -> rpc("admin_list_devices", new JSONObject(), (code, arr, obj) -> {
-            busy = false;
             if (code != 200 || arr == null) {
+                busy = false;
                 if (!fresh && listShown) return; // a background refresh that failed: the list stays
                 String msg = obj == null ? "" : obj.optString("message", "");
                 String hint;
@@ -262,11 +263,45 @@ public class MainActivity extends Activity {
                 setContentView(errorView(hint));
                 return;
             }
-            showDevices(arr, sc == 200 ? status : null);
+            // 🔔 Who is asking for access (approval.sql; before it is run, there is simply no such list).
+            rpc("admin_list_requests", new JSONObject(), (rc, reqs, ro) -> {
+                busy = false;
+                showDevices(arr, sc == 200 ? status : null, rc == 200 ? reqs : null);
+            });
         }));
     }
 
-    private void showDevices(JSONArray arr, JSONObject status) {
+    /** The phones from the last load, so the map can plot the ones with a location. */
+    private JSONArray lastDevices;
+
+    /** Opens every phone that has shared a location on one map (MapActivity). */
+    private void openAllOnMap() {
+        JSONArray pts = new JSONArray();
+        if (lastDevices != null) {
+            for (int i = 0; i < lastDevices.length(); i++) {
+                JSONObject d = lastDevices.optJSONObject(i);
+                if (d == null || d.isNull("lat") || d.isNull("lon")) continue;
+                try {
+                    String fix = d.isNull("loc_at") ? "" : " · located " + seen(d.optString("loc_at", ""));
+                    pts.put(new JSONObject()
+                            .put("lat", d.optDouble("lat")).put("lon", d.optDouble("lon"))
+                            .put("who", d.optString("email", "?")).put("model", d.optString("model", ""))
+                            .put("seen", seen(d.optString("last_seen", "")) + fix)
+                            .put("online", isOnline(d))
+                            .put("acc", d.optDouble("loc_acc", -1)));
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (pts.length() == 0) {
+            Toast.makeText(this, "No phone has shared a location yet", Toast.LENGTH_LONG).show();
+            return;
+        }
+        startActivity(new android.content.Intent(this, MapActivity.class).putExtra("pts", pts.toString()));
+    }
+
+    private void showDevices(JSONArray arr, JSONObject status, JSONArray reqs) {
+        lastDevices = arr;
         boolean again = listShown && listPage != null; // a refresh: the page stays, its list is redrawn
         int keepY = again && listScroll != null ? listScroll.getScrollY() : 0;
         boolean stopAll = status != null && status.optBoolean("stop_all", false);
@@ -292,11 +327,37 @@ public class MainActivity extends Activity {
         countsRow.addView(count("👥 " + people.size() + (people.size() == 1 ? " person" : " people"), 0xFF1C1B21, ui.text));
         countsRow.addView(count("● " + online + " online", 0x1F32D74B, ui.green));
         countsRow.addView(count("⛔ " + stopped + " stopped", stopped > 0 ? 0x24FF453A : 0xFF1C1B21, stopped > 0 ? ui.red : ui.text2));
+        int waiting = 0;
+        long newest = 0;
+        if (reqs != null) {
+            for (int i = 0; i < reqs.length(); i++) {
+                JSONObject r = reqs.optJSONObject(i);
+                if (r == null || !"pending".equals(r.optString("status"))) continue;
+                waiting++;
+                newest = Math.max(newest, millis(r.optString("requested_at", "")));
+            }
+        }
+        if (waiting > 0) countsRow.addView(count("🔔 " + waiting + " waiting", 0x33FFB81C, ui.goldLight), 0);
+        // What is on the screen now is not told again by the background check.
+        RequestCheckJob.seen(this, newest);
+        RequestCheckJob.schedule(this);
+        askToNotify();
 
         listBox.removeAllViews();
         if (kill) listBox.addView(notice("⚠ The kill switch is ON (app_config 'kill'): every app is locked. Turn it off in SQL.", ui.red));
         if (stopAll) listBox.addView(notice("⛔ EVERYONE IS STOPPED. No phone can tick until you resume.", ui.red));
         if (status == null) listBox.addView(notice("Re-run admin_controls.sql to see the Stop-everyone state here.", ui.orange));
+
+        // 🔔 People asking for access, first: Approve / Deny (a denied one can still be approved later).
+        if (reqs != null && reqs.length() > 0) {
+            listBox.addView(sectionTitle(waiting > 0 ? "🔔 Requests · " + waiting + " waiting" : "🔔 Requests"));
+            List<View> rows = new ArrayList<>();
+            for (int i = 0; i < reqs.length(); i++) {
+                JSONObject r = reqs.optJSONObject(i);
+                if (r != null) rows.add(requestRow(r));
+            }
+            listBox.addView(ui.group(null, rows.toArray(new View[0])));
+        }
 
         // Everyone at once, and the list again.
         TextView all = stopAll ? ui.primary("▶ Resume everyone") : ui.destructive("⛔ Stop everyone");
@@ -313,6 +374,14 @@ public class MainActivity extends Activity {
         LinearLayout actions = ui.buttonRow(all, again2);
         actions.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), 0);
         listBox.addView(actions);
+        // 🗺 All phones on one map (those that have shared a location).
+        TextView map = ui.goldPill("🗺 Map of all phones");
+        map.setOnClickListener(v -> openAllOnMap());
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.setMargins(ui.dp(16), ui.dp(12), ui.dp(16), 0);
+        listBox.addView(map, mlp);
+
         TextView registry = ui.primary("🧾 Sevak Registry");
         registry.setOnClickListener(v -> startActivity(new android.content.Intent(this, RegistryActivity.class)));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -400,6 +469,80 @@ public class MainActivity extends Activity {
         setContentView(page);
     }
 
+    /** One person asking for access: name, email, phone, when - and Approve / Deny. */
+    private View requestRow(JSONObject r) {
+        final String uid = r.optString("user_id", "");
+        final String name = r.optString("name", "?"), email = r.optString("email", "");
+        String status = r.optString("status", "pending");
+        boolean pending = "pending".equals(status), denied = "denied".equals(status);
+
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(13));
+        v.addView(ui.text((pending ? "🔔  " : denied ? "✕  " : "✓  ") + name, 15.5f,
+                pending ? ui.text : denied ? ui.red : ui.green, true));
+        String model = r.optString("model", "");
+        TextView sub = ui.text(email + (model.isEmpty() ? "" : "  ·  📱 " + model), 13, ui.text2, false);
+        sub.setPadding(0, ui.dp(2), 0, 0);
+        v.addView(sub);
+        String when = pending ? "asked " + ago(r.optString("requested_at", ""))
+                : (denied ? "denied " : "approved ") + ago(r.optString("decided_at", ""));
+        TextView w = ui.text(when, 12.5f, pending ? ui.goldLight : ui.text2, false);
+        w.setPadding(0, ui.dp(2), 0, 0);
+        v.addView(w);
+
+        if (pending || denied) {
+            TextView yes = ui.goldPill("✓ Approve");
+            yes.setOnClickListener(x -> confirm("Approve " + name + "?",
+                    email + " can use Gowtham from now on - their app opens by itself within a few seconds.",
+                    () -> rpcThen("admin_decide_request", obj("p_user", uid, "p_approve", true),
+                            "Approved - " + name + " can use the app")));
+            View row = yes;
+            if (pending) {
+                TextView no = ui.destructive("✕ Deny");
+                no.setOnClickListener(x -> confirm("Deny " + name + "?",
+                        "Their app stays locked. You can still approve them later, here.",
+                        () -> rpcThen("admin_decide_request", obj("p_user", uid, "p_approve", false), "Denied - " + name)));
+                row = ui.buttonRow(yes, no);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = ui.dp(10);
+            v.addView(row, lp);
+        }
+        return v;
+    }
+
+    /** "just now", "5 min ago", "3 h ago", "2 days ago" (an ISO time from the server). */
+    private static String ago(String iso) {
+        long ms = ageMs(iso);
+        if (ms == Long.MAX_VALUE) return "";
+        long min = Math.max(0, ms / 60_000);
+        if (min < 1) return "just now";
+        if (min < 60) return min + " min ago";
+        long h = min / 60;
+        if (h < 48) return h + " h ago";
+        return (h / 24) + " days ago";
+    }
+
+    /** An ISO time from the server in ms since 1970, 0 when it can't be read. */
+    private static long millis(String iso) {
+        try {
+            return OffsetDateTime.parse(iso).toInstant().toEpochMilli();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** Android 13+: asked once whether this app may post its "someone is asking for access" notification. */
+    private void askToNotify() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        if (prefs().getBoolean("asked_notify", false)) return;
+        prefs().edit().putBoolean("asked_notify", true).apply();
+        requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 9);
+    }
+
     /** A person: who, how many phones, Remove / Restore - then each phone - in a gold-edged card. */
     private View personCard(String email, List<JSONObject> phones) {
         boolean active = phones.get(0).optBoolean("active", true);
@@ -412,7 +555,10 @@ public class MainActivity extends Activity {
                 () -> rpcThen("admin_set_license", obj("p_email", email, "p_active", !active),
                         active ? "Removed - their phones stop" : "Restored")));
         String sub = (phones.size() == 1 ? "1 phone" : phones.size() + " phones") + (active ? "" : " · licence removed");
-        LinearLayout who = ui.row("👤", ui.accent, email, sub, act, null);
+        // The name they asked with (approval.sql), else the email alone.
+        String name = phones.get(0).optString("name", "");
+        LinearLayout who = ui.row("👤", ui.accent, name.isEmpty() ? email : name,
+                (name.isEmpty() ? "" : email + " · ") + sub, act, null);
         if (!active) {
             who.getChildAt(0).setBackground(ui.iconDisc(ui.red));
             View words = who.getChildAt(1);
@@ -579,30 +725,25 @@ public class MainActivity extends Activity {
     }
 
     private void rpc(String fn, JSONObject body, RpcResult then) {
-        Runnable call = () -> new Thread(() -> {
+        new Thread(() -> {
             int[] code = {-1};
             JSONArray[] arr = {null};
             JSONObject[] obj = {null};
-            send(fn, body, code, arr, obj);
-            if (code[0] == 401 && !refresh.isEmpty()) {
-                // The hour ran out: renewed once, then the same call again.
-                try {
-                    HttpURLConnection c = open("/auth/v1/token?grant_type=refresh_token", null,
-                            new JSONObject().put("refresh_token", refresh));
-                    if (c.getResponseCode() == 200) keepSession(new JSONObject(read(c)));
-                    c.disconnect();
-                } catch (Exception ignored) {
-                }
-                send(fn, body, code, arr, obj);
-            }
-            main.post(() -> then.done(code[0], arr[0], obj[0]));
+            // The newest sign-in (the background check may have renewed it), renewed ahead when it
+            // is about to end (a minute's margin).
+            Session.ensure(this, false, null);
+            String used = Session.access(this);
+            send(fn, body, used, code, arr, obj);
+            // Ended anyway: renewed once (unless the other renewal already did), then the same call again.
+            if (code[0] == 401 && Session.ensure(this, true, used)) send(fn, body, Session.access(this), code, arr, obj);
+            main.post(() -> {
+                reloadSession();
+                then.done(code[0], arr[0], obj[0]);
+            });
         }).start();
-        // Renewed ahead when it is about to end (a minute's margin).
-        if (!refresh.isEmpty() && System.currentTimeMillis() > expiresAt - 60_000) renew(ok -> call.run());
-        else call.run();
     }
 
-    private void send(String fn, JSONObject body, int[] code, JSONArray[] arr, JSONObject[] obj) {
+    private void send(String fn, JSONObject body, String token, int[] code, JSONArray[] arr, JSONObject[] obj) {
         try {
             HttpURLConnection c = open("/rest/v1/rpc/" + fn, token, body);
             code[0] = c.getResponseCode();
@@ -631,32 +772,11 @@ public class MainActivity extends Activity {
     }
 
     private HttpURLConnection open(String path, String bearer, JSONObject body) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(BuildConfig.SUPABASE_URL.replaceAll("/+$", "") + path).openConnection();
-        c.setRequestMethod("POST");
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(20000);
-        c.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY);
-        c.setRequestProperty("Content-Type", "application/json");
-        if (bearer != null && !bearer.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + bearer);
-        c.setDoOutput(true);
-        try (OutputStream os = c.getOutputStream()) {
-            os.write((body == null ? "{}" : body.toString()).getBytes("UTF-8"));
-        }
-        return c;
+        return Net.open(path, bearer, body);
     }
 
     private String read(HttpURLConnection c) {
-        try {
-            java.io.InputStream in = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
-            if (in == null) return "";
-            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int r;
-            while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
-            return bo.toString("UTF-8");
-        } catch (Exception e) {
-            return "";
-        }
+        return Net.read(c);
     }
 
     // ---- time ----

@@ -95,6 +95,12 @@ public class MainActivity extends Activity {
                 && getSharedPreferences("settings", MODE_PRIVATE).getBoolean("show_intro", true);
         // Signed out (or no valid licence): only the sign-in screen.
         if (!Auth.signedIn(this)) {
+            // Signed in to the account, but the admin hasn't approved it: ask / wait / told no.
+            if (Auth.hasSession(this) && !License.waiting(this).isEmpty()) {
+                onAccessGate = true;
+                setContentView(accessPage());
+                return;
+            }
             setContentView(signInPage());
             if (intro) Intro.play(this, ui, badgeView);
             return;
@@ -270,6 +276,7 @@ public class MainActivity extends Activity {
         super.onPause();
         tick.removeCallbacks(readyLoop);
         tick.removeCallbacks(shineLoop);
+        tick.removeCallbacks(accessPoll);
     }
 
     @Override
@@ -292,6 +299,16 @@ public class MainActivity extends Activity {
         // go to sign-in if signed out.
         if (onLocationGate) {
             if (Locator.ok(this) || !Auth.signedIn(this)) recreate();
+            return;
+        }
+        // Waiting for the admin's approval: looked at again now and every few seconds while open.
+        if (onAccessGate) {
+            if (Auth.signedIn(this) || !Auth.hasSession(this) || !License.waiting(this).equals(accessShown)) {
+                recreate();
+                return;
+            }
+            tick.removeCallbacks(accessPoll);
+            if (!"need".equals(accessShown)) tick.post(accessPoll);
             return;
         }
         // Signed out meanwhile (here, or the server ended the session / licence): back to sign-in.
@@ -1853,6 +1870,8 @@ public class MainActivity extends Activity {
                 License.renew(this, got -> {
                     if (got && Auth.signedIn(this)) {
                         recreate();
+                    } else if (!License.waiting(this).isEmpty()) {
+                        recreate(); // a new login the admin hasn't approved: the ask / wait screen (still signed in)
                     } else {
                         String why = License.lastError(this);
                         message.setText(why.isEmpty() ? "No licence - connect to the internet and sign in again" : why);
@@ -1930,6 +1949,168 @@ public class MainActivity extends Activity {
         scroll.addView(page);
         insets(scroll, null, 0);
         // Behind it all, dawn over the seven hills.
+        Ornament.Dawn dawn = new Ornament.Dawn(this, ui.density);
+        living.add(dawn);
+        dawn.addView(scroll, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        return dawn;
+    }
+
+    // ---- 🔐 a new login, approved by the admin first ----------------------------------------
+
+    /** Signed in, but the admin hasn't approved this login yet: this screen until they do. */
+    private boolean onAccessGate;
+    /** Which of its three it shows: "need" (ask), "pending" (wait) or "denied". */
+    private String accessShown = "";
+    /** The line that says when it last asked the server. */
+    private TextView accessStatus;
+    /** A check is on its way (one at a time, however often Check now is tapped). */
+    private boolean accessChecking;
+
+    /**
+     * While it waits, the server is asked again every 15 s (after a "no", every 60 s), and the app
+     * opens by itself the moment the admin approves. A sign-in older than an hour is renewed first.
+     */
+    private final Runnable accessPoll = new Runnable() {
+        @Override
+        public void run() {
+            if (!onAccessGate || isFinishing() || accessChecking) return;
+            accessChecking = true;
+            java.util.function.Consumer<Boolean> after = ok -> {
+                accessChecking = false;
+                if (!onAccessGate || isFinishing()) return;
+                if (ok || !Auth.hasSession(MainActivity.this) || !License.waiting(MainActivity.this).equals(accessShown)) {
+                    recreate(); // approved (on to the app), signed out, or the answer changed
+                    return;
+                }
+                if (accessStatus != null) {
+                    accessStatus.setText(("denied".equals(accessShown) ? "Not approved" : "Still waiting") + " · checked "
+                            + new java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.ROOT).format(new java.util.Date()));
+                }
+                tick.removeCallbacks(accessPoll);
+                tick.postDelayed(accessPoll, "denied".equals(accessShown) ? 60_000 : 15_000);
+            };
+            if (Auth.tokenFresh(MainActivity.this)) License.renew(MainActivity.this, after);
+            else Auth.check(MainActivity.this, after);
+        }
+    };
+
+    /**
+     * A signed-in login the admin hasn't approved. "need": the person types their name and asks;
+     * "pending": it waits (and opens the app by itself once approved); "denied": told so plainly.
+     * Sign out on every one. Nothing else of the app runs meanwhile.
+     */
+    private View accessPage() {
+        accessShown = License.waiting(this);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_VERTICAL);
+        page.setPadding(ui.dp(20), ui.dp(24), ui.dp(20), ui.dp(24));
+        page.setClipChildren(false);
+        page.setClipToPadding(false);
+
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ui.dp(88), ui.dp(88));
+        llp.gravity = Gravity.CENTER_HORIZONTAL;
+        llp.topMargin = ui.dp(12);
+        badgeView = badge(88);
+        page.addView(emblem(badgeView), llp);
+        TextView title = ui.display("Gowtham", 30, ui.accent);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, ui.dp(16), 0, 0);
+        goldLetters(title);
+        page.addView(title);
+        TextView sub = ui.text("🔐 Access", 15, ui.text2, false);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, ui.dp(6), 0, ui.dp(18));
+        page.addView(sub);
+
+        LinearLayout box = ui.cardBox();
+        box.setPadding(ui.dp(18), ui.dp(20), ui.dp(18), ui.dp(18));
+        box.setElevation(ui.dp(6));
+        String who = Auth.email(this);
+        String asked = License.requestedName(this);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = ui.dp(6);
+        TextView message = ui.text("", 13.5f, ui.text, false);
+        message.setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(4));
+
+        if ("need".equals(accessShown)) {
+            box.addView(ui.text("Ask the admin for access", 17, ui.text, true));
+            TextView body = ui.text("Each new person is approved by the admin before Gowtham works. Type your name and "
+                    + "send the request - the admin is told, and this screen opens the app by itself once they "
+                    + "approve." + (who.isEmpty() ? "" : "\nSigned in as " + who), 14, ui.text2, false);
+            body.setPadding(0, ui.dp(8), 0, ui.dp(10));
+            box.addView(body);
+            box.addView(fieldLabel("Your name"));
+            EditText name = field("Your full name", android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+            name.setText(asked);
+            box.addView(name);
+            box.addView(message);
+            TextView ask = ui.primary("Request access");
+            ask.setOnClickListener(v -> {
+                String n = name.getText().toString().trim();
+                if (n.length() < 2) {
+                    message.setText("Type your name");
+                    message.setTextColor(ui.red);
+                    return;
+                }
+                ask.setEnabled(false);
+                ask.setAlpha(0.5f);
+                message.setText("Sending…");
+                message.setTextColor(ui.text);
+                License.requestAccess(this, n, err -> {
+                    if (err == null || !License.waiting(this).equals(accessShown)) {
+                        recreate(); // sent: now it waits (or the answer changed meanwhile)
+                        return;
+                    }
+                    ask.setEnabled(true);
+                    ask.setAlpha(1f);
+                    message.setText(err);
+                    message.setTextColor(ui.red);
+                });
+            });
+            box.addView(ask, blp);
+        } else {
+            boolean denied = "denied".equals(accessShown);
+            box.addView(ui.text(denied ? "The admin didn't approve this login" : "⏳ Waiting for the admin", 17,
+                    denied ? ui.red : ui.text, true));
+            TextView body = ui.text(denied
+                    ? "If you think this is a mistake, ask the admin. If they approve it later, this screen opens "
+                            + "the app by itself."
+                    : "Your request went to the admin" + (asked.isEmpty() ? "" : " as " + asked)
+                            + (who.isEmpty() ? "" : " (" + who + ")") + ". This screen opens the app by itself the "
+                            + "moment they approve - you can close it and come back later.", 14, ui.text2, false);
+            body.setPadding(0, ui.dp(8), 0, ui.dp(4));
+            box.addView(body);
+            accessStatus = ui.text(denied ? "Not approved" : "Checking…", 13, ui.text2, false);
+            accessStatus.setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(4));
+            box.addView(accessStatus);
+            TextView check = ui.tonal(denied ? "🔄 Check again" : "🔄 Check now");
+            check.setOnClickListener(v -> {
+                accessStatus.setText("Checking…");
+                tick.removeCallbacks(accessPoll);
+                tick.post(accessPoll);
+            });
+            box.addView(check, blp);
+        }
+        TextView out = ui.tonal("Sign out");
+        out.setOnClickListener(v -> {
+            Auth.signOut(this);
+            recreate();
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.topMargin = ui.dp(10);
+        box.addView(out, olp);
+        page.addView(box);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipChildren(false);
+        scroll.addView(page);
+        insets(scroll, null, 0);
         Ornament.Dawn dawn = new Ornament.Dawn(this, ui.density);
         living.add(dawn);
         dawn.addView(scroll, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
