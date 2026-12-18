@@ -19,6 +19,11 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Draws Gowtham Admin's screens to PNG files (sign-in, loading, the phones list with sample
@@ -149,6 +154,60 @@ public class AdminShots {
         JSONObject stopped = new JSONObject().put("stop_all", true).put("kill", false);
         call(a, "showDevices", sig, arr, stopped, null);
         screen(a, "x3-admin-everyone-stopped");
+    }
+
+    /**
+     * The checks Android 14+ makes when an app sets up a background job (its JobSchedulerService):
+     * a job it refuses makes it throw, which closes the app - as admin-15 did on real phones (a
+     * job waiting for internet, without ACCESS_NETWORK_STATE). Robolectric doesn't make these
+     * checks, so this does, the same way.
+     */
+    static List<String> androidRefuses(android.app.job.JobInfo job, Set<String> perms, String servicePermission,
+                                       int targetSdk) {
+        List<String> no = new ArrayList<>();
+        if (!"android.permission.BIND_JOB_SERVICE".equals(servicePermission)) {
+            no.add(job.getService().getClassName() + " needs android:permission=\"android.permission.BIND_JOB_SERVICE\"");
+        }
+        if (job.isPersisted() && !perms.contains("android.permission.RECEIVE_BOOT_COMPLETED")) {
+            no.add("a job kept across restarts needs RECEIVE_BOOT_COMPLETED");
+        }
+        if (job.getRequiredNetwork() != null && targetSdk > 33) {
+            if (!perms.contains("android.permission.ACCESS_NETWORK_STATE")) {
+                no.add("a job that waits for internet needs ACCESS_NETWORK_STATE (Android 14+)");
+            }
+            if (!perms.contains("android.permission.INTERNET")) no.add("a job that waits for internet needs INTERNET");
+        }
+        return no;
+    }
+
+    /** Every background job the phones list sets up passes Android 14's checks (no closing app). */
+    @Test
+    public void jobsPassAndroidChecks() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("session", 0).edit().clear().putString("email", "admin@example.com").commit();
+        Activity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        JSONArray arr = new JSONArray().put(phone("ramesh@example.com", "d1", "Pixel 7", 20_000, false, false, true, ""));
+        call(a, "showDevices", new Class<?>[] {JSONArray.class, JSONObject.class, JSONArray.class},
+                arr, new JSONObject().put("stop_all", false).put("kill", false), new JSONArray());
+        List<android.app.job.JobInfo> jobs = app.getSystemService(android.app.job.JobScheduler.class).getAllPendingJobs();
+        if (jobs.isEmpty()) throw new AssertionError("The phones list set up no background check (RequestCheckJob)");
+        android.content.pm.PackageManager pm = app.getPackageManager();
+        Set<String> perms = new HashSet<>(Arrays.asList(pm.getPackageInfo(app.getPackageName(),
+                android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions));
+        int target = app.getApplicationInfo().targetSdkVersion;
+        for (android.app.job.JobInfo j : jobs) {
+            String servicePermission = pm.getServiceInfo(j.getService(), 0).permission;
+            List<String> no = androidRefuses(j, perms, servicePermission, target);
+            if (!no.isEmpty()) throw new AssertionError("Android would refuse this job and close the app: " + no);
+            // The check itself bites: with admin-15's permissions (no ACCESS_NETWORK_STATE) it must say no.
+            Set<String> admin15 = new HashSet<>(perms);
+            admin15.remove("android.permission.ACCESS_NETWORK_STATE");
+            if (j.getRequiredNetwork() != null && androidRefuses(j, admin15, servicePermission, 35).isEmpty()) {
+                throw new AssertionError("The check missed admin-15's problem");
+            }
+        }
+        System.out.println("JOBS-OK: " + jobs.size() + " background job(s) pass Android 14's checks (target SDK "
+                + target + ", permissions " + perms + ")");
     }
 
     @Test
