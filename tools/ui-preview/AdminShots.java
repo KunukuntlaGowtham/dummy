@@ -131,12 +131,23 @@ public class AdminShots {
                         "Contact Gowtham to continue", "fast", "auto"))
                 .put(phone("lakshmi@example.com", "d3", "Galaxy A54", 12 * 60_000L, false, true, true, ""))
                 .put(phone("srinivas@example.com", "d4", "Vivo Y20", 4 * 86_400_000L, false, false, false, ""));
+        arr.getJSONObject(0).put("name", "Ramesh Babu");
+        arr.getJSONObject(1).put("name", "Ramesh Babu");
         JSONObject status = new JSONObject().put("stop_all", false).put("kill", false);
-        call(a, "showDevices", new Class<?>[] {JSONArray.class, JSONObject.class}, arr, status);
+        // 🔔 One person waiting for approval, one denied (approval.sql).
+        JSONArray reqs = new JSONArray()
+                .put(new JSONObject().put("user_id", "u1").put("email", "ravi@example.com").put("name", "Ravi Kumar")
+                        .put("model", "vivo V2318").put("status", "pending").put("requested_at", ago(4 * 60_000L))
+                        .put("decided_at", JSONObject.NULL))
+                .put(new JSONObject().put("user_id", "u2").put("email", "sita@example.com").put("name", "Sita")
+                        .put("model", "Redmi 12").put("status", "denied").put("requested_at", ago(2 * 86_400_000L))
+                        .put("decided_at", ago(86_400_000L)));
+        Class<?>[] sig = {JSONArray.class, JSONObject.class, JSONArray.class};
+        call(a, "showDevices", sig, arr, status, reqs);
         screen(a, "x2-admin-phones");
 
         JSONObject stopped = new JSONObject().put("stop_all", true).put("kill", false);
-        call(a, "showDevices", new Class<?>[] {JSONArray.class, JSONObject.class}, arr, stopped);
+        call(a, "showDevices", sig, arr, stopped, null);
         screen(a, "x3-admin-everyone-stopped");
     }
 

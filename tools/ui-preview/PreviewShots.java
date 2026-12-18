@@ -224,6 +224,14 @@ public class PreviewShots {
         locationGranted(app, false);
         screen(openSettled().getWindow().getDecorView(), "g-location");
         locationGranted(app, true);
+        // 🔐 A new login the admin hasn't approved: ask with a name, wait, not approved.
+        for (String st : new String[] {"need", "pending", "denied"}) {
+            app.getSharedPreferences("license", 0).edit().remove("yes_at").putString("access", st)
+                    .putString("name", "Ravi Kumar").commit();
+            screen(openSettled().getWindow().getDecorView(), "h-access-" + st);
+        }
+        app.getSharedPreferences("license", 0).edit().remove("access")
+                .putLong("yes_at", System.currentTimeMillis()).commit();
     }
 
     /** The colour themes: ✅ Ready in each, then Sandal Light's problems card and ⚙ Settings (the picker) in two of them. */
