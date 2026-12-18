@@ -4,9 +4,12 @@
 
 That is all. Then install the new APK and sign in.
 
-**For remote control and the admin app**, also run `admin_controls.sql`, then `location.sql`
-(in that order), the same way. `location.sql` adds each phone's model, Android version, app
-build and - once the person has allowed it - its location, all shown in the admin app. The app
+**For remote control and the admin app**, also run `admin_controls.sql`, then `location.sql`,
+then `approval.sql` (in that order), the same way. `approval.sql` makes the admin approve each
+new person: anyone can make an account, types their name and asks; the admin app lists the
+request with Approve / Deny. (Authentication -> "Allow new users to sign up" must be ON for it.)
+`location.sql` adds each phone's model, Android version, app build and - once the person has
+allowed it - its location, all shown in the admin app. The app
 tells each person their location is shared with the admin and will not run until they allow it.
 Everyday commands to see where phones are, are at the bottom of `location.sql`.
 

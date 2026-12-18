@@ -102,6 +102,11 @@ final class Auth {
         return prefs(c).getString("email", "");
     }
 
+    /** The access token is good for at least 2 more minutes (else a call first renews it: {@link #check}). */
+    static boolean tokenFresh(Context c) {
+        return System.currentTimeMillis() / 1000 < prefs(c).getLong("expires_at", 0) - 120;
+    }
+
     /** When the account was last checked with Supabase (ms since 1970), 0 = never. */
     static long verifiedAt(Context c) {
         return prefs(c).getLong("verified_at", 0);

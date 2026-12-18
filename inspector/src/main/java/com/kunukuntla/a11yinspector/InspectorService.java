@@ -203,6 +203,12 @@ public class InspectorService extends AccessibilityService {
             return true;
         }
         if (running) return false;
+        // A new login the admin hasn't approved yet: said so (not "checked online", not "sign in").
+        String waiting = License.waitingSays(this);
+        if (waiting != null) {
+            Toast.makeText(this, waiting, Toast.LENGTH_LONG).show();
+            return true;
+        }
         if (Auth.offlineTooLong(this)) {
             Toast.makeText(this, "🔒 Not checked online - checking now (needs internet)…", Toast.LENGTH_SHORT).show();
             Auth.check(this, ok -> Toast.makeText(this, ok ? "✓ Account checked - tap again"

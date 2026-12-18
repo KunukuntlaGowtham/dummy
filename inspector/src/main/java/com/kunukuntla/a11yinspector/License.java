@@ -83,19 +83,89 @@ final class License {
             long now = System.currentTimeMillis();
             if (code == 404) {
                 // No check_license() on the server yet: licences aren't set up - the sign-in alone applies.
-                e.putLong("yes_at", now).putLong("seen", now).remove("error").apply();
+                e.putLong("yes_at", now).putLong("seen", now).remove("error").remove("access").apply();
                 done.accept(true);
             } else if (code == 200 && json != null && json.optBoolean("ok", false)) {
                 saveOrders(c, json);
-                e.putLong("yes_at", now).putLong("seen", now).remove("error").apply();
+                e.putLong("yes_at", now).putLong("seen", now).remove("error").remove("access").apply();
                 done.accept(true);
             } else if (code == 200 && json != null) {
                 // A real "no" (revoked, no licence, too many phones, switched off): locked at once.
-                e.remove("yes_at").putString("error", json.optString("message", "No licence for this login")).apply();
+                // A new login the admin hasn't approved says so ("access": need / pending / denied):
+                // it is kept signed in and shown the ask / wait screen instead.
+                e.remove("yes_at").putString("error", json.optString("message", "No licence for this login"))
+                        .putString("access", json.optString("access", "")).apply();
                 done.accept(false);
             } else {
                 // No connection / server fault / expired session: nothing changes (the 24 h still run).
                 done.accept(ok(c));
+            }
+        });
+    }
+
+    // ---- a new login, approved by the admin first (approval.sql) ----------------------------
+
+    /**
+     * A login the admin hasn't approved: "need" (hasn't asked yet), "pending" (asked, waiting) or
+     * "denied" - as the last check said; "" for any other login.
+     */
+    static String waiting(Context c) {
+        if (!enforced()) return "";
+        String a = prefs(c).getString("access", "");
+        return a.equals("need") || a.equals("pending") || a.equals("denied") ? a : "";
+    }
+
+    /** What a locked round button says to a login the admin hasn't approved, or null for any other. */
+    static String waitingSays(Context c) {
+        if (!Auth.hasSession(c)) return null;
+        switch (waiting(c)) {
+            case "need": return "🔐 Ask the admin for access - open Gowtham";
+            case "pending": return "⏳ Waiting for the admin to approve - open Gowtham";
+            case "denied": return "🔐 The admin didn't approve this login";
+            default: return null;
+        }
+    }
+
+    /** The name this login asked with (shown while it waits), or "". */
+    static String requestedName(Context c) {
+        return prefs(c).getString("name", "");
+    }
+
+    /**
+     * Asks the admin for access, with the person's name and this phone. {@code done} gets null when
+     * the request is in (it now waits), else what to show ("Type your name", "No connection" ...).
+     */
+    static void requestAccess(Context c, String name, Consumer<String> done) {
+        String access = Auth.accessToken(c);
+        if (!enforced() || access.isEmpty()) {
+            done.accept("Sign in again");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("p_name", name.trim());
+            body.put("p_device", Auth.deviceId(c));
+            body.put("p_model", (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim());
+        } catch (JSONException e) {
+            done.accept("Couldn't send that");
+            return;
+        }
+        Auth.post(c, "/rest/v1/rpc/request_access", body, access, (code, json) -> {
+            if (code == 200 && json != null) {
+                String state = json.optString("access", "");
+                if (!state.isEmpty()) prefs(c).edit().putString("access", state).apply();
+                if (json.optBoolean("ok", false)) {
+                    prefs(c).edit().putString("name", name.trim()).apply();
+                    done.accept(null);
+                } else {
+                    done.accept(json.optString("message", "Couldn't send the request"));
+                }
+            } else if (code == 404) {
+                done.accept("The server isn't set up for requests yet - tell the admin (approval.sql)");
+            } else if (code == 401) {
+                done.accept("Your sign-in ended - sign out and in again");
+            } else {
+                done.accept("No connection - check the internet and try again");
             }
         });
     }

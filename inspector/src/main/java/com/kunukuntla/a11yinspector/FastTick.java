@@ -246,7 +246,8 @@ final class FastTick {
         }
         // The same lock as the other buttons: signed in with a licence.
         if (!Auth.signedIn(service)) {
-            Toast.makeText(service, "🔒 Sign in first - open the app", Toast.LENGTH_LONG).show();
+            String waiting = License.waitingSays(service); // a new login the admin hasn't approved yet
+            Toast.makeText(service, waiting != null ? waiting : "🔒 Sign in first - open the app", Toast.LENGTH_LONG).show();
             return;
         }
         // 📍 Location is required to run (the admin's setting), turned on in the app's screen.
