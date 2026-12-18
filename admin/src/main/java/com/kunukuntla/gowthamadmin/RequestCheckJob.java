@@ -32,15 +32,23 @@ public class RequestCheckJob extends JobService {
     private static final int JOB_ID = 4711;
     private static final String CHANNEL = "requests";
 
-    /** On, once: every 15 minutes, kept across a restart of the phone. */
+    /**
+     * On, once: every 15 minutes, kept across a restart of the phone. Never stops the app: if this
+     * phone's Android refuses the check, there is simply no notification (the list still shows
+     * who is waiting).
+     */
     static void schedule(Context c) {
-        JobScheduler js = c.getSystemService(JobScheduler.class);
-        if (js == null || js.getPendingJob(JOB_ID) != null) return;
-        js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(c, RequestCheckJob.class))
-                .setPeriodic(15 * 60 * 1000L)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPersisted(true)
-                .build());
+        try {
+            JobScheduler js = c.getSystemService(JobScheduler.class);
+            if (js == null || js.getPendingJob(JOB_ID) != null) return;
+            js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(c, RequestCheckJob.class))
+                    .setPeriodic(15 * 60 * 1000L)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPersisted(true)
+                    .build());
+        } catch (RuntimeException e) {
+            // e.g. a phone maker's Android that says no: the app goes on without the 15-minute check
+        }
     }
 
     /** Requests up to {@code newestMs} are on the screen now: not told again. */
