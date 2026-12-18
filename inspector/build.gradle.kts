@@ -44,6 +44,11 @@ android {
     buildTypes {
         getByName("debug") {
             signingConfig = signingConfigs.getByName("debug")
+            // Shipped as a release would be: not debuggable. Android then compiles and optimises the
+            // app fully (a debuggable app runs with fewer speed optimisations), R8 optimises the code
+            // too, and the app's private folder (its sign-in) can't be read over a USB cable with
+            // "run-as". Same key as before, so phones update over the old build as always.
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
