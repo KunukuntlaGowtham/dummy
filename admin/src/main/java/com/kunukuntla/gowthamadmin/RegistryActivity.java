@@ -76,6 +76,20 @@ public class RegistryActivity extends Activity {
     private Dialog popup;
     private boolean mainError;
 
+    /** 📷 Photos shared to the app (ShareActivity): the files of one person, each list one card. */
+    static final String EXTRA_SHARED = "shared_photos";
+    private final java.util.ArrayDeque<ArrayList<String>> shares = new java.util.ArrayDeque<>();
+    /** The person being put into a card right now (the page reads it through the bridge). */
+    private volatile List<String> share;
+    /**
+     * The registry site itself has loaded in the main window (not an error page, not another
+     * site): shared photos can go in, and only then does the page get them or the saved keys.
+     */
+    private volatile boolean pageReady;
+    private boolean delivering;
+    /** The key boxes the page forgets on every reload: kept by the app, filled in again. */
+    private static final String[] KEY_BOXES = {"cfg-gemini", "cfg-openrouter"};
+
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraUri;
     /** A download waiting for the storage permission (Android 9 and older only). */
@@ -168,7 +182,139 @@ public class RegistryActivity extends Activity {
         showPhoneButton();
         setAwake(awake());
         if (saved == null || web.restoreState(saved) == null) web.loadUrl(SITE);
+        takeShared(getIntent());
     }
+
+    /** Shared again while the registry is open (ShareActivity comes back to this same screen): the same batch. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        takeShared(intent);
+        deliverShared();
+    }
+
+    // ---- 📷 a person's photos shared from WhatsApp → one card on the Batch page ----
+
+    private void takeShared(Intent in) {
+        ArrayList<String> paths = in == null ? null : in.getStringArrayListExtra(EXTRA_SHARED);
+        if (in != null) in.removeExtra(EXTRA_SHARED); // not again when the screen comes back
+        if (paths == null) return;
+        // Only our own share folder, and only what is still there (after Android restarted the
+        // app, the same share comes again - long since in its card and deleted).
+        File root = new File(getCacheDir(), "shared");
+        ArrayList<String> ok = new ArrayList<>();
+        for (String p : paths) {
+            File f = p == null ? null : new File(p);
+            File dir = f == null ? null : f.getParentFile();
+            if (f != null && f.isFile() && dir != null && root.equals(dir.getParentFile())) ok.add(p);
+        }
+        if (!ok.isEmpty()) {
+            shares.add(ok);
+            sharedHere = true;
+        }
+    }
+
+    /** Photos were shared into this registry: Back offers to keep it open (its Batch) instead. */
+    private boolean sharedHere;
+
+    /** Which hand-over the page is answering (an answer from a page since reloaded is ignored). */
+    private int deliveryId;
+
+    /** The next shared person (once the site has loaded): the page itself puts them into a card. */
+    private void deliverShared() {
+        if (!pageReady || delivering || shares.isEmpty()) return;
+        delivering = true;
+        share = shares.peek();
+        web.evaluateJavascript("(function(T){" + SHARE_JS + "})(" + (++deliveryId) + ");", null);
+    }
+
+    /**
+     * The page's answer: {@code card} = the person's number on Batch, 0 = it went wrong ({@code why}),
+     * -1 = this isn't the registry page (yet): kept for when it has loaded.
+     */
+    private void shareDone(int id, int card, int added, String why) {
+        if (!delivering || id != deliveryId) return;
+        delivering = false;
+        List<String> done = share;
+        share = null;
+        if (card < 0) {
+            toast("📷 The photos go in once the registry has loaded - tap ↻ if it doesn't");
+            return;
+        }
+        shares.poll();
+        if (done != null && !done.isEmpty()) {
+            File dir = new File(done.get(0)).getParentFile();
+            if (dir != null && new File(getCacheDir(), "shared").equals(dir.getParentFile())) deleteTree(dir);
+        }
+        if (card > 0 && added > 0) {
+            toast("📷 " + added + (added == 1 ? " photo" : " photos") + " added to Person " + card + " on Batch");
+        } else {
+            toast("Couldn't add the photos" + (why.isEmpty() ? " - try sharing them again" : ": " + why));
+        }
+        deliverShared(); // more shared meanwhile: the next card
+    }
+
+    /**
+     * Puts the shared photos into the Batch page's next empty card (else a new one), through the
+     * page's own code - as if they had been picked on that card. T: the hand-over's number.
+     */
+    static final String SHARE_JS = "var done=function(card,added,why){GowthamApp.shareResult(T,card,added,why||'');};"
+            + "if(typeof bxFiles!=='function'||typeof bxAdd!=='function'||typeof switchTab!=='function'||typeof bxCards==='undefined'){done(-1,0,'');return;}"
+            + "try{switchTab('batch');"
+            + "var n=GowthamApp.shareCount(),files=[];"
+            + "for(var i=0;i<n;i++){var b=GowthamApp.shareData(i);if(!b)continue;"
+            + "var s=atob(b),u=new Uint8Array(s.length);for(var j=0;j<s.length;j++)u[j]=s.charCodeAt(j);"
+            + "files.push(new File([u],GowthamApp.shareName(i),{type:GowthamApp.shareType(i)}));}"
+            + "if(!files.length){done(0,0,'the photos could not be read');return;}"
+            + "var c=bxCards.find(function(x){return x.status==='empty'&&!x.images.length&&!Object.keys(x.fields||{}).length;});"
+            + "if(!c){bxAdd(1,true);c=bxCards[bxCards.length-1];}"
+            + "var before=c.images.length;"
+            + "Promise.resolve(bxFiles(c.id,files)).then(function(){"
+            + "var el=document.getElementById(c.id);if(el)el.scrollIntoView({behavior:'smooth',block:'center'});"
+            + "done(bxCards.indexOf(c)+1,c.images.length-before,'');"
+            + "},function(e){done(0,0,String(e&&e.message||e));});"
+            + "}catch(e){done(0,0,String(e&&e.message||e));}";
+
+    /** A folder and everything in it. */
+    static void deleteTree(File f) {
+        File[] in = f.listFiles();
+        if (in != null) for (File c : in) deleteTree(c);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    private static String mimeOf(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.endsWith(".png") ? "image/png" : n.endsWith(".webp") ? "image/webp" : "image/jpeg";
+    }
+
+    // ---- 🔑 the Gemini / OpenRouter keys: typed once, kept ----
+
+    /**
+     * The page keeps these keys only in its boxes, so every reload (or app restart) emptied them.
+     * The app keeps them in its own private storage and fills the boxes in again on each load
+     * (never over something typed); typing in a box keeps the new one (an emptied box forgets it).
+     */
+    private void keepKeys(WebView view) {
+        org.json.JSONObject saved = new org.json.JSONObject();
+        try {
+            for (String id : KEY_BOXES) {
+                String v = prefs().getString("key_" + id, "");
+                if (!v.isEmpty()) saved.put(id, v);
+            }
+        } catch (org.json.JSONException ignored) {
+        }
+        view.evaluateJavascript("(function(saved){" + KEEP_KEYS_JS + "})(" + saved + ");", null);
+    }
+
+    static final String KEEP_KEYS_JS = "['cfg-gemini','cfg-openrouter'].forEach(function(id){"
+            + "var el=document.getElementById(id);if(!el)return;"
+            + "if(!el.value&&saved[id]){el.value=saved[id];"
+            + "if(id==='cfg-gemini'&&typeof geminiKeyCheck==='function')geminiKeyCheck();}"
+            + "if(el.__gowthamKeep)return;el.__gowthamKeep=1;"
+            + "var keep=function(){GowthamApp.keepKey(id,el.value.trim());};"
+            + "el.addEventListener('input',keep);el.addEventListener('change',keep);});";
 
     @Override
     protected void onSaveInstanceState(Bundle out) {
@@ -210,10 +356,19 @@ public class RegistryActivity extends Activity {
     }
 
     private void askLeave() {
-        new AlertDialog.Builder(this).setTitle("Leave Sevak Registry?")
+        AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle("Leave Sevak Registry?")
                 .setMessage("Anything not saved on the form will be lost.")
-                .setPositiveButton("Leave", (d, w) -> finish())
-                .setNegativeButton("Stay", null).show();
+                .setPositiveButton("Leave", (x, w) -> finish())
+                .setNegativeButton("Stay", null);
+        if (sharedHere) {
+            // Photos were shared in: leaving would empty the Batch cards. "Keep open" goes back to
+            // WhatsApp with the registry left as it is, so the next share fills the next card.
+            d.setMessage("Anything not saved will be lost - the Batch cards too.\n\n"
+                    + "Sharing more people from WhatsApp? Tap KEEP OPEN: the registry stays as it is "
+                    + "and the next share goes into the next card.")
+                    .setNeutralButton("Keep open", (x, w) -> moveTaskToBack(true));
+        }
+        d.show();
     }
 
     // ---- keep awake (for the CONTROL tab and timed TTD scripts) ----
@@ -350,6 +505,10 @@ public class RegistryActivity extends Activity {
             if (!main && url != null && outside(view, Uri.parse(url))) return;
             if (main) {
                 mainError = false;
+                pageReady = false;
+                // A person half put in when the page went away (↻, a new load): goes in again once it is back.
+                delivering = false;
+                share = null;
                 bar.setVisibility(View.VISIBLE);
             }
         }
@@ -367,6 +526,11 @@ public class RegistryActivity extends Activity {
                 bar.setVisibility(View.GONE);
                 if (!mainError) hideError();
                 CookieManager.getInstance().flush();
+                if (!mainError && url != null && HOST.equalsIgnoreCase(Uri.parse(url).getHost())) {
+                    pageReady = true;
+                    keepKeys(view);
+                    deliverShared();
+                }
             }
         }
 
@@ -602,6 +766,69 @@ public class RegistryActivity extends Activity {
         @JavascriptInterface
         public void print() {
             runOnUiThread(() -> RegistryActivity.this.print(owner));
+        }
+
+        // 📷 The shared person's photos, read by the page (SHARE_JS) - only in the main window.
+
+        @JavascriptInterface
+        public int shareCount() {
+            List<String> s = mine();
+            return s == null ? 0 : s.size();
+        }
+
+        @JavascriptInterface
+        public String shareName(int i) {
+            File f = file(i);
+            return f == null ? "" : f.getName();
+        }
+
+        @JavascriptInterface
+        public String shareType(int i) {
+            File f = file(i);
+            return f == null ? "" : mimeOf(f.getName());
+        }
+
+        @JavascriptInterface
+        public String shareData(int i) {
+            File f = file(i);
+            if (f == null) return "";
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[64 * 1024];
+                int r;
+                while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
+                return Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+            } catch (Exception | OutOfMemoryError e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void shareResult(int id, int card, int added, String why) {
+            if (owner == web && pageReady) runOnUiThread(() -> shareDone(id, card, added, why == null ? "" : why));
+        }
+
+        /**
+         * 🔑 A key box typed in: kept by the app - only those two boxes, only from the registry
+         * site in the main window, only something shaped like a key (an emptied box forgets it).
+         */
+        @JavascriptInterface
+        public void keepKey(String id, String value) {
+            if (owner != web || !pageReady || id == null || !java.util.Arrays.asList(KEY_BOXES).contains(id)) return;
+            String v = value == null ? "" : value.trim();
+            if (v.isEmpty()) prefs().edit().remove("key_" + id).apply();
+            else if (v.length() <= 400 && v.matches("[\\x21-\\x7E]+")) prefs().edit().putString("key_" + id, v).apply();
+        }
+
+        private List<String> mine() {
+            return owner == web && pageReady ? share : null;
+        }
+
+        private File file(int i) {
+            List<String> s = mine();
+            if (s == null || i < 0 || i >= s.size()) return null;
+            File f = new File(s.get(i));
+            return f.isFile() ? f : null;
         }
     }
 
