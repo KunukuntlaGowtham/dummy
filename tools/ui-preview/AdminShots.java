@@ -152,6 +152,10 @@ public class AdminShots {
         screen(a, "x2-admin-phones");
 
         JSONObject stopped = new JSONObject().put("stop_all", true).put("kill", false);
+        // ... and approval.sql not run yet on that server: the list says so.
+        java.lang.reflect.Field missing = MainActivity.class.getDeclaredField("requestsMissing");
+        missing.setAccessible(true);
+        missing.setBoolean(a, true);
         call(a, "showDevices", sig, arr, stopped, null);
         screen(a, "x3-admin-everyone-stopped");
     }
