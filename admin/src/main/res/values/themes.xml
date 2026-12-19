@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Black and saffron gold, as Gowtham: black from the first frame (no white flash), dark
+         dialogs and keyboard, gold for what is chosen. -->
+    <color name="gowtham_black">#0B0B0E</color>
+    <style name="GowthamAdmin" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/gowtham_black</item>
+        <item name="android:colorAccent">#FFB81C</item>
+        <item name="android:colorPrimary">#0B0B0E</item>
+        <item name="android:colorPrimaryDark">#0B0B0E</item>
+        <item name="android:statusBarColor">#0B0B0E</item>
+        <item name="android:navigationBarColor">#0B0B0E</item>
+    </style>
+</resources>

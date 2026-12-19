@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gowtham Admin's icon: Gowtham's (Sri Venkateswara and Padmavati in the namam, on a temple-gold
+     glow) with a small gold shield and padlock - the admin's. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>
