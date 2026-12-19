@@ -58,7 +58,7 @@ final class License {
         return now - yes < VALID_MS;
     }
 
-    /** Checked on every account check (every 15 min): one small call. */
+    /** Checked on every account check (every 4 hours, or "Check now"): one small call. */
     static boolean dueForRenewal(Context c) {
         return enforced();
     }

@@ -58,8 +58,8 @@ public class InspectorService extends AccessibilityService {
         Safe.init(this);
         alive = true;
         windowManager = getSystemService(WindowManager.class);
-        Auth.check(this, ok -> { });
-        handler.postDelayed(accountCheck, Auth.CHECK_EVERY_MS);
+        Auth.refreshIfNeeded(this); // the full check only if 4 hours have passed (not at every restart)
+        handler.postDelayed(accountCheck, ACCOUNT_TICK_MS);
         showButton();
         handler.postDelayed(orderPoll, 3000); // the admin's orders (stop / buttons off), checked fast
         applyAdmin(); // the orders kept from last time apply at once (before the first poll answers)
@@ -176,13 +176,19 @@ public class InspectorService extends AccessibilityService {
         adminBanner.setVisibility(View.VISIBLE);
     }
 
-    /** Every 15 minutes in the background: the account (and its licence) checked with Supabase. */
+    /** How often the background looks whether the account check is due (it acts only when it is). */
+    private static final long ACCOUNT_TICK_MS = 30 * 60_000L;
+
+    /**
+     * Every 30 minutes in the background: the 4-hourly account check when it's due; in between at
+     * most the hour-long token renewed quietly, so the admin's orders keep arriving (no sign-out).
+     */
     private final Runnable accountCheck = new Runnable() {
         @Override
         public void run() {
             if (destroyed) return;
             Auth.refreshIfNeeded(InspectorService.this);
-            handler.postDelayed(this, Auth.CHECK_EVERY_MS);
+            handler.postDelayed(this, ACCOUNT_TICK_MS);
         }
     };
 

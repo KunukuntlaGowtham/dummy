@@ -27,7 +27,7 @@ final class Locator {
     }
 
     private static final String PREFS = "location";
-    /** At most one fresh fix this often (a check is every 3 h; this guards the extra pushes). */
+    /** At most one fresh fix this often (a check is every 4 h; this guards the extra pushes). */
     private static final long MIN_FIX_GAP_MS = 10 * 60 * 1000;
 
     /** The person has been shown the notice and tapped Allow (before Android's own prompt). */
