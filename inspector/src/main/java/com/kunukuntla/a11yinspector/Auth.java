@@ -59,11 +59,26 @@ final class Auth {
     /** Without reaching Supabase for this long, the app locks until it is online again. */
     static final long OFFLINE_LIMIT_MS = 24L * 60 * 60 * 1000;
     /**
-     * How often the account is checked with Supabase in the background: every 3 hours (the app
-     * still works offline until {@link #OFFLINE_LIMIT_MS}, so this never locks anyone out on its
-     * own). "Check now" in the app checks straight away without waiting for this.
+     * How often the account (and its licence) is checked with Supabase: every 4 hours - the only
+     * time it can sign anyone out or lock the app. "Check now" checks straight away, and the next
+     * check is then 4 hours later. The app still works offline until {@link #OFFLINE_LIMIT_MS}.
      */
-    static final long CHECK_EVERY_MS = 3L * 60 * 60 * 1000;
+    static final long CHECK_EVERY_MS = 4L * 60 * 60 * 1000;
+
+    /** What the account needs now: see {@link #due}. */
+    static final int NOTHING = 0, RENEW = 1, CHECK = 2;
+
+    /**
+     * {@link #CHECK}: the full check (session + licence) - 4 hours since the last one, none yet,
+     * or the clock moved back. {@link #RENEW}: between checks, only the hour-long access token
+     * renewed (the admin's Stop / messages need it) - quietly: no licence check, and a refusal
+     * never signs anyone out (the next check decides). {@link #NOTHING} otherwise.
+     */
+    static int due(long nowMs, long checkedAtMs, long expiresAtSec) {
+        if (checkedAtMs <= 0 || nowMs - checkedAtMs >= CHECK_EVERY_MS || nowMs + 5 * 60_000 < checkedAtMs) return CHECK;
+        if (nowMs / 1000 >= expiresAtSec - 120) return RENEW;
+        return NOTHING;
+    }
 
     /** A session is kept (signed in, not signed out since) - checked online or not. */
     static boolean hasSession(Context c) {
@@ -162,27 +177,54 @@ final class Auth {
                 : new Result(false, message(code, json, "Couldn't send the reset link")), done);
     }
 
-    /** Signs out here at once; the server is told too (its session ends there). */
+    /**
+     * Signs out here at once; the server is told too - for this phone only ("local"): the same
+     * login on another phone stays signed in (Supabase's default would end it on every phone).
+     */
     static void signOut(Context c) {
         String token = prefs(c).getString("access_token", "");
         prefs(c).edit().clear().apply();
         License.forget(c);
         if (!token.isEmpty() && configured()) {
-            call(c, "/auth/v1/logout", new JSONObject(), token, (code, json) -> new Result(true, ""), r -> { });
+            call(c, "/auth/v1/logout?scope=local", new JSONObject(), token, (code, json) -> new Result(true, ""), r -> { });
         }
     }
 
     /**
-     * The account checked with Supabase when it's due: the access token (nearly) out of date,
-     * or 15 minutes since the last check.
+     * Called often (a button pressed, the app opened, every 30 min in the background): the full
+     * account check only when 4 hours have passed since the last one; in between at most the
+     * quiet token renewal ({@link #due}).
      */
     static void refreshIfNeeded(Context c) {
         if (!hasSession(c)) return;
-        long expires = prefs(c).getLong("expires_at", 0);
-        long checked = prefs(c).getLong("verified_at", 0);
-        boolean due = System.currentTimeMillis() / 1000 >= expires - 120
-                || System.currentTimeMillis() - checked >= CHECK_EVERY_MS;
-        if (due) check(c, ok -> { });
+        int what = due(System.currentTimeMillis(), prefs(c).getLong("checked_at", 0), prefs(c).getLong("expires_at", 0));
+        if (what == CHECK) check(c, ok -> { });
+        else if (what == RENEW) renewQuietly(c);
+    }
+
+    /** When a quiet renewal was last tried (a refused one isn't tried again at every press). */
+    private static volatile long quietTried;
+
+    /**
+     * Between checks: the hour-long access token renewed. No licence check, and a "no" from the
+     * server never signs out here - that waits for the 4-hourly check.
+     */
+    private static void renewQuietly(Context c) {
+        long now = System.currentTimeMillis();
+        if (refreshing || now - quietTried < 5 * 60_000) return;
+        quietTried = now;
+        String used = prefs(c).getString("refresh_token", "");
+        JSONObject body = new JSONObject();
+        try {
+            body.put("refresh_token", used);
+        } catch (JSONException e) {
+            return;
+        }
+        refreshing = true;
+        call(c, "/auth/v1/token?grant_type=refresh_token", body, null, (code, json) ->
+                // Kept only while it is still the session sent (a sign-in or sign-out meanwhile wins).
+                new Result(code == 200 && used.equals(prefs(c).getString("refresh_token", "")) && keep(c, json, false), ""),
+                r -> refreshing = false);
     }
 
     /**
@@ -381,8 +423,16 @@ final class Auth {
         }
     }
 
-    /** A session in the reply, kept: true when there was one. */
+    /** A session in the reply, kept: true when there was one. Counts as the account check. */
     private static boolean keep(Context c, JSONObject json) {
+        return keep(c, json, true);
+    }
+
+    /**
+     * A session in the reply, kept. {@code checked}: a sign-in or the full check (the next one is
+     * 4 hours from now); false for a quiet renewal in between, which leaves that time alone.
+     */
+    private static boolean keep(Context c, JSONObject json, boolean checked) {
         if (json == null) return false;
         String access = json.optString("access_token", ""), refresh = json.optString("refresh_token", "");
         if (access.isEmpty() || refresh.isEmpty()) return false;
@@ -394,15 +444,16 @@ final class Auth {
             email = user.optString("email", "");
             userId = user.optString("id", "");
         }
-        prefs(c).edit()
+        SharedPreferences.Editor e = prefs(c).edit()
                 .putString("access_token", access)
                 .putString("refresh_token", refresh)
                 .putLong("expires_at", System.currentTimeMillis() / 1000 + expiresIn)
                 .putLong("verified_at", System.currentTimeMillis())
                 .putLong("seen_at", System.currentTimeMillis())
                 .putString("email", email.isEmpty() ? prefs(c).getString("email", "") : email)
-                .putString("user_id", userId.isEmpty() ? prefs(c).getString("user_id", "") : userId)
-                .apply();
+                .putString("user_id", userId.isEmpty() ? prefs(c).getString("user_id", "") : userId);
+        if (checked) e.putLong("checked_at", System.currentTimeMillis());
+        e.apply();
         return true;
     }
 
@@ -412,8 +463,26 @@ final class Auth {
         if (json == null) return fallback;
         for (String k : new String[] {"error_description", "msg", "message"}) {
             String m = json.optString(k, "");
-            if (!m.isEmpty()) return m;
+            if (!m.isEmpty()) return explain(m);
         }
         return fallback;
+    }
+
+    /**
+     * Supabase's refusals that keep a new person out, in words that say what to do (anything
+     * else as it is).
+     */
+    static String explain(String m) {
+        String s = m.toLowerCase(java.util.Locale.ROOT);
+        if (s.contains("signups not allowed") || s.contains("signup_disabled")) {
+            return "New accounts are switched off - tell the admin (Supabase → Authentication → "
+                    + "\"Allow new users to sign up\")";
+        }
+        if (s.contains("database error saving new user")) {
+            return "This email can't make an account yet - tell the admin to run approval.sql "
+                    + "(it lets new people ask for access)";
+        }
+        if (s.contains("email not confirmed")) return "Open the link in the email we sent first, then sign in";
+        return m;
     }
 }

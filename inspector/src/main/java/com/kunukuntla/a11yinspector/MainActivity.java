@@ -1502,7 +1502,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show();
             Auth.check(this, ok -> {
                 Locator.report(this, true);
-                Toast.makeText(this, ok ? "✓ Checked just now - signed in for the next 3 hours offline"
+                Toast.makeText(this, ok ? "✓ Checked just now - no more checks or sign-outs for the next 4 hours"
                         : "Couldn't reach the server - try on the internet", Toast.LENGTH_LONG).show();
                 recreate();
             });
@@ -1514,7 +1514,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show();
             recreate();
         });
-        LinearLayout p = ui.pad(ui.body("Checked with Supabase every 3 hours"
+        LinearLayout p = ui.pad(ui.body("Checked with Supabase every 4 hours"
                 + (License.enforced() ? " (and this phone's licence renewed daily)" : "")
                 + "; without internet for 24 h the app locks until it's online again. 🔄 Check now checks straight away, "
                 + "so it stays signed in. Your location is shared with the admin and is needed to use the app; "
