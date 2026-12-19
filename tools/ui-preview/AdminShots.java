@@ -223,4 +223,232 @@ public class AdminShots {
         a.setContentView(err);
         screen(a, "x4-admin-error");
     }
+
+    // ---- 📷 WhatsApp → Share → Gowtham Admin → one Batch card; 🔑 the kept keys (admin-18) ----
+
+    static byte[] picture(int color, Bitmap.CompressFormat f) {
+        Bitmap b = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888);
+        b.eraseColor(color);
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        b.compress(f, 90, o);
+        return o.toByteArray();
+    }
+
+    static android.webkit.WebView webOf(Activity a) throws Exception {
+        java.lang.reflect.Field f = RegistryActivity.class.getDeclaredField("web");
+        f.setAccessible(true);
+        return (android.webkit.WebView) f.get(a);
+    }
+
+    /** The page calling the app (window.GowthamApp.<name>(...)), as the WebView would. */
+    static Object page(android.webkit.WebView w, String name, Object... args) throws Exception {
+        Object bridge = org.robolectric.Shadows.shadowOf(w).getJavascriptInterface("GowthamApp");
+        for (Method m : bridge.getClass().getDeclaredMethods()) {
+            if (m.getName().equals(name) && m.getParameterCount() == args.length) {
+                if (m.getAnnotation(android.webkit.JavascriptInterface.class) == null) {
+                    throw new AssertionError(name + " is not reachable from the page (@JavascriptInterface)");
+                }
+                m.setAccessible(true);
+                return m.invoke(bridge, args);
+            }
+        }
+        throw new AssertionError("No GowthamApp." + name + " with " + args.length + " arguments");
+    }
+
+    /** The WebView saying a page started and finished loading at that address. */
+    static void pageLoads(android.webkit.WebView w, String url) {
+        android.webkit.WebViewClient c = org.robolectric.Shadows.shadowOf(w).getWebViewClient();
+        c.onPageStarted(w, url, null);
+        c.onPageFinished(w, url);
+    }
+
+    static String lastJs(android.webkit.WebView w) {
+        String s = org.robolectric.Shadows.shadowOf(w).getLastEvaluatedJavascript();
+        return s == null ? "" : s;
+    }
+
+    static void expect(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+
+    static String latestToast() {
+        return String.valueOf(org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+    }
+
+    @Test
+    public void shareToBatch() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("session", 0).edit().clear().putString("email", "admin@example.com")
+                .putString("refresh", "test-refresh").commit();
+
+        // In the Share list for photos (one, or several at once).
+        android.content.pm.PackageManager pm = app.getPackageManager();
+        for (String action : new String[] {android.content.Intent.ACTION_SEND, android.content.Intent.ACTION_SEND_MULTIPLE}) {
+            boolean listed = false;
+            for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(new android.content.Intent(action).setType("image/jpeg"), 0)) {
+                listed |= r.activityInfo.name.endsWith(".ShareActivity") && r.activityInfo.exported;
+            }
+            expect(listed, "Gowtham Admin is not in the Share list for photos (" + action + ")");
+        }
+
+        // One person's photos from WhatsApp: two pictures, a file that isn't one, and a file:// link
+        // into the app's own storage (refused).
+        byte[] jpg = picture(0xFFCC3333, Bitmap.CompressFormat.JPEG), png = picture(0xFF3366CC, Bitmap.CompressFormat.PNG);
+        android.net.Uri u1 = android.net.Uri.parse("content://com.whatsapp.provider.media/item/101");
+        android.net.Uri u2 = android.net.Uri.parse("content://com.whatsapp.provider.media/item/102");
+        android.net.Uri u3 = android.net.Uri.parse("content://com.whatsapp.provider.media/item/103");
+        android.net.Uri own = android.net.Uri.parse("file:///data/data/com.kunukuntla.gowthamadmin/shared_prefs/session.xml");
+        org.robolectric.shadows.ShadowContentResolver cr = org.robolectric.Shadows.shadowOf(app.getContentResolver());
+        cr.registerInputStream(u1, new java.io.ByteArrayInputStream(jpg));
+        cr.registerInputStream(u2, new java.io.ByteArrayInputStream(png));
+        cr.registerInputStream(u3, new java.io.ByteArrayInputStream("not a photo".getBytes("UTF-8")));
+        android.content.Intent share = new android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).setType("image/*")
+                .putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, new ArrayList<>(Arrays.asList(u1, u2, u3, own)));
+        expect(ShareActivity.shared(share).equals(Arrays.asList(u1, u2, u3)), "content:// kept, file:// refused: " + ShareActivity.shared(share));
+
+        org.robolectric.android.controller.ActivityController<ShareActivity> sc = Robolectric.buildActivity(ShareActivity.class, share).setup();
+        expect(latestToast().contains("Adding 3 photos"), "share toast: " + latestToast());
+        android.content.Intent open = null;
+        for (int i = 0; i < 250 && open == null; i++) {
+            Thread.sleep(20);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            open = org.robolectric.Shadows.shadowOf(sc.get()).getNextStartedActivity();
+        }
+        expect(open != null, "The registry was not opened after the share");
+        expect(open.getComponent() != null && open.getComponent().getClassName().endsWith(".RegistryActivity"), "opened: " + open);
+        int want = android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP;
+        expect((open.getFlags() & want) == want, "the open registry must be reused (flags " + Integer.toHexString(open.getFlags()) + ")");
+        expect(sc.get().isFinishing(), "the share screen should close");
+        ArrayList<String> paths = open.getStringArrayListExtra(RegistryActivity.EXTRA_SHARED);
+        expect(paths != null && paths.size() == 2, "the two pictures only: " + paths);
+        File dir = new File(paths.get(0)).getParentFile();
+        expect(new File(app.getCacheDir(), "shared").equals(dir.getParentFile()), "copies in the app's cache: " + dir);
+        for (String p : paths) {
+            File f = new File(p);
+            expect(f.isFile() && f.length() > 0 && p.endsWith(".jpg"), "copied picture: " + p);
+            expect(android.graphics.BitmapFactory.decodeFile(p) != null, "a readable picture: " + p);
+        }
+
+        // The registry, opened with them: nothing goes to the page before the site has loaded.
+        org.robolectric.android.controller.ActivityController<RegistryActivity> rc = Robolectric.buildActivity(RegistryActivity.class, open).setup();
+        android.webkit.WebView w = webOf(rc.get());
+        expect((int) page(w, "shareCount") == 0, "nothing before the page has loaded");
+        // Another site in that window: still nothing, and no key taken from it.
+        pageLoads(w, "https://example.com/");
+        expect((int) page(w, "shareCount") == 0 && "".equals(page(w, "shareData", 0)), "another site gets nothing");
+        page(w, "keepKey", "cfg-gemini", "AIzaFromAnotherSite_000000000000000000");
+        expect(!app.getSharedPreferences("registry", 0).contains("key_cfg-gemini"), "a key from another site must not be kept");
+
+        // The registry loads: the page is handed the photos (hand-over 1) ...
+        pageLoads(w, RegistryActivity.SITE);
+        String js = lastJs(w);
+        expect(js.contains("bxFiles(c.id,files)") && js.endsWith("(1);"), "the page was not handed the photos: " + js);
+        expect((int) page(w, "shareCount") == 2, "count");
+        for (int i = 0; i < 2; i++) {
+            byte[] got = android.util.Base64.decode((String) page(w, "shareData", i), android.util.Base64.DEFAULT);
+            expect(Arrays.equals(got, java.nio.file.Files.readAllBytes(new File(paths.get(i)).toPath())), "photo " + i + " bytes");
+            expect(page(w, "shareName", i).equals(new File(paths.get(i)).getName()) && "image/jpeg".equals(page(w, "shareType", i)), "name/type " + i);
+        }
+        // ... an answer from an earlier page is ignored ...
+        page(w, "shareResult", 7, 1, 2, "");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        expect(dir.isDirectory(), "a stale answer must not finish the share");
+        // ... the page's answer: in Person 1, 2 photos → said so, the copies deleted.
+        page(w, "shareResult", 1, 1, 2, "");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        expect(latestToast().equals("📷 2 photos added to Person 1 on Batch"), "done toast: " + latestToast());
+        expect(!dir.exists(), "the copies should be deleted once in the card");
+        expect((int) page(w, "shareCount") == 0, "nothing left to hand over");
+
+        // A second person while the registry is open: the same screen; the page not ready (-1) →
+        // kept, said so, and handed over again once it has loaded → Person 2.
+        File dir2 = new File(new File(app.getCacheDir(), "shared"), "2");
+        expect(dir2.mkdirs(), "mkdirs");
+        File p2 = new File(dir2, "1-photo-1.jpg");
+        java.nio.file.Files.write(p2.toPath(), jpg);
+        rc.newIntent(new android.content.Intent(app, RegistryActivity.class)
+                .putStringArrayListExtra(RegistryActivity.EXTRA_SHARED, new ArrayList<>(Arrays.asList(p2.getAbsolutePath()))));
+        expect(lastJs(w).endsWith("(2);"), "second person handed over: " + lastJs(w));
+        page(w, "shareResult", 2, -1, 0, "");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        expect(latestToast().contains("once the registry has loaded") && p2.isFile(), "kept for later: " + latestToast());
+        pageLoads(w, RegistryActivity.SITE);
+        expect(lastJs(w).endsWith("(3);") && (int) page(w, "shareCount") == 1, "handed over again after loading");
+        page(w, "shareResult", 3, 2, 1, "");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        expect(latestToast().equals("📷 1 photo added to Person 2 on Batch") && !dir2.exists(), "second done: " + latestToast());
+
+        // A file outside the share folder is never handed to the page.
+        File privateFile = new File(app.getFilesDir(), "private.jpg");
+        java.nio.file.Files.write(privateFile.toPath(), jpg);
+        rc.newIntent(new android.content.Intent(app, RegistryActivity.class)
+                .putStringArrayListExtra(RegistryActivity.EXTRA_SHARED, new ArrayList<>(Arrays.asList(privateFile.getAbsolutePath()))));
+        expect(lastJs(w).endsWith("(3);") && (int) page(w, "shareCount") == 0, "a path outside the share folder must be ignored");
+
+        // Back after a share offers KEEP OPEN (to WhatsApp, the batch kept), besides Leave / Stay.
+        rc.get().onBackPressed();
+        android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        expect(d != null && d.isShowing(), "Back should ask");
+        expect("Keep open".contentEquals(d.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).getText()), "Keep open button");
+        d.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        expect(!rc.get().isFinishing(), "Keep open must not close the registry");
+        System.out.println("SHARE-OK: in the Share list; 2 of 3 photos copied (file:// refused, a non-photo left out); "
+                + "handed over only on the registry; stale answer ignored; Person 1 and 2 filled; copies deleted; Keep open");
+    }
+
+    @Test
+    public void shareSignedOut() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("session", 0).edit().clear().commit();
+        android.net.Uri u = android.net.Uri.parse("content://com.whatsapp.provider.media/item/1");
+        android.content.Intent share = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/jpeg")
+                .putExtra(android.content.Intent.EXTRA_STREAM, u);
+        org.robolectric.android.controller.ActivityController<ShareActivity> sc = Robolectric.buildActivity(ShareActivity.class, share).setup();
+        android.content.Intent next = org.robolectric.Shadows.shadowOf(sc.get()).getNextStartedActivity();
+        expect(next != null && next.getComponent().getClassName().endsWith(".MainActivity"), "signed out → the sign-in screen: " + next);
+        expect(latestToast().contains("Sign in to Gowtham Admin first"), "toast: " + latestToast());
+        expect(!new File(app.getCacheDir(), "shared").exists(), "nothing copied when signed out");
+        // Plain Back (nothing shared): only Leave / Stay, as before.
+        RegistryActivity reg = Robolectric.buildActivity(RegistryActivity.class).setup().get();
+        reg.onBackPressed();
+        android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        android.widget.Button neutral = d.getButton(android.content.DialogInterface.BUTTON_NEUTRAL);
+        expect(neutral == null || neutral.getVisibility() != View.VISIBLE, "no Keep open without a share");
+        System.out.println("SHARE-SIGNED-OUT-OK");
+    }
+
+    @Test
+    public void keysKept() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences prefs = app.getSharedPreferences("registry", 0);
+        prefs.edit().clear().commit();
+        RegistryActivity reg = Robolectric.buildActivity(RegistryActivity.class).setup().get();
+        android.webkit.WebView w = webOf(reg);
+        pageLoads(w, RegistryActivity.SITE);
+        expect(lastJs(w).startsWith("(function(saved){") && lastJs(w).endsWith("})({});"), "nothing saved yet: " + lastJs(w));
+        String key = "AIzaSyTESTONLY_not_a_real_key_000000";
+        page(w, "keepKey", "cfg-gemini", "  " + key + " ");
+        expect(key.equals(prefs.getString("key_cfg-gemini", "")), "typed key kept, trimmed");
+        page(w, "keepKey", "cfg-url", "https://example.com");
+        expect(!prefs.contains("key_cfg-url"), "only the two key boxes");
+        page(w, "keepKey", "cfg-gemini", "two words");
+        expect(key.equals(prefs.getString("key_cfg-gemini", "")), "not a key → not kept");
+        page(w, "keepKey", "cfg-openrouter", "sk-or-v1-test");
+        // The next time the registry opens (app closed and opened again): the boxes are filled.
+        RegistryActivity again = Robolectric.buildActivity(RegistryActivity.class).setup().get();
+        android.webkit.WebView w2 = webOf(again);
+        pageLoads(w2, RegistryActivity.SITE);
+        String js = lastJs(w2);
+        expect(js.contains("\"cfg-gemini\":\"" + key + "\"") && js.contains("\"cfg-openrouter\":\"sk-or-v1-test\""), "refilled: " + js);
+        // Not on another site.
+        pageLoads(w2, "https://example.com/");
+        expect(!lastJs(w2).contains(key), "a saved key must not be given to another site");
+        // An emptied box forgets it.
+        pageLoads(w2, RegistryActivity.SITE);
+        page(w2, "keepKey", "cfg-gemini", "");
+        expect(!prefs.contains("key_cfg-gemini") && prefs.contains("key_cfg-openrouter"), "emptied box forgets");
+        System.out.println("KEYS-OK: kept on the phone, refilled on each load, only on the registry, emptied box forgets");
+    }
 }
