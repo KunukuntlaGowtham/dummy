@@ -54,6 +54,8 @@ public class MainActivity extends Activity {
     private String token = "", refresh = "";
     private long expiresAt;
     private boolean listShown, busy;
+    /** The server has no requests list yet (approval.sql not run): said on the list, so it's clear why nobody asks. */
+    private boolean requestsMissing;
     private ScrollView listScroll;
 
     private Ui ui;
@@ -266,6 +268,7 @@ public class MainActivity extends Activity {
             // 🔔 Who is asking for access (approval.sql; before it is run, there is simply no such list).
             rpc("admin_list_requests", new JSONObject(), (rc, reqs, ro) -> {
                 busy = false;
+                requestsMissing = rc == 404; // no such function on the server: approval.sql not run yet
                 showDevices(arr, sc == 200 ? status : null, rc == 200 ? reqs : null);
             });
         }));
@@ -347,6 +350,8 @@ public class MainActivity extends Activity {
         if (kill) listBox.addView(notice("⚠ The kill switch is ON (app_config 'kill'): every app is locked. Turn it off in SQL.", ui.red));
         if (stopAll) listBox.addView(notice("⛔ EVERYONE IS STOPPED. No phone can tick until you resume.", ui.red));
         if (status == null) listBox.addView(notice("Re-run admin_controls.sql to see the Stop-everyone state here.", ui.orange));
+        if (requestsMissing) listBox.addView(notice("🔔 New people can't ask for access yet: run approval.sql in Supabase "
+                + "(and turn on \"Allow new users to sign up\" in Authentication).", ui.orange));
 
         // 🔔 People asking for access, first: Approve / Deny (a denied one can still be approved later).
         if (reqs != null && reqs.length() > 0) {
