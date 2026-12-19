@@ -24,10 +24,14 @@ import java.util.Locale;
 
 /**
  * 📷 WhatsApp (or the gallery) → Share → Gowtham Admin: the photos of ONE person, into one card
- * on the Sevak Registry's Batch page. Nothing shows here: the photos are copied into the app's
- * own cache (so nothing depends on the sharing app's short-lived permission), then the registry
- * opens - the same one each time, so share after share fills the next card of the same batch.
- * Signed out of the admin app: nothing is added (sign in first).
+ * on the Sevak Registry's Batch page. The photos are copied into the app's own cache (so nothing
+ * depends on the sharing app's short-lived permission), then the registry opens - the same one
+ * each time, so person after person fills the next card of the same batch.
+ *
+ * <p>Several photos at once (the gallery): straight into a card. ONE photo (WhatsApp shares only
+ * one at a time): it waits with the person's other photos, and a small box over WhatsApp says how
+ * many are waiting - MORE PHOTOS (share the next one the same way) or PUT IN CARD (all of them
+ * into one card). Signed out of the admin app: nothing is added (sign in first).
  */
 public class ShareActivity extends Activity {
 
@@ -36,6 +40,8 @@ public class ShareActivity extends Activity {
     static final int MAX_SIDE = 3000;
     /** A file bigger than this is not a photo anyone needs here (and would run the phone out of memory). */
     private static final int TOO_BIG = 40 * 1024 * 1024;
+    /** cache/shared/pending: the photos of the person being shared one at a time, until PUT IN CARD. */
+    static final String PILE = "pending";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -56,22 +62,96 @@ public class ShareActivity extends Activity {
             finish();
             return;
         }
-        toast("📷 Adding " + uris.size() + (uris.size() == 1 ? " photo" : " photos") + " to Batch…");
+        File root = new File(getCacheDir(), "shared");
+        File pile = new File(root, PILE);
+        sweep(root);
+        // One photo (WhatsApp), or more while some are already waiting: collected for this person.
+        boolean collect = uris.size() == 1 || !photos(pile).isEmpty();
+        if (!collect) toast("📷 Adding " + uris.size() + " photos to Batch…");
         new Thread(() -> {
-            ArrayList<String> paths = copy(uris);
+            ArrayList<String> paths = copy(uris, root);
+            int waiting = collect && !paths.isEmpty() ? addToPile(paths, pile) : 0;
             runOnUiThread(() -> {
                 if (paths.isEmpty()) {
                     toast("Couldn't read those photos - try sharing them again");
+                    finish();
+                } else if (collect) {
+                    ask(pile, waiting);
                 } else {
-                    // The registry already open stays the one (same batch, next card); else it opens.
-                    startActivity(new Intent(this, RegistryActivity.class)
-                            .putStringArrayListExtra(RegistryActivity.EXTRA_SHARED, paths)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                    | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                    open(paths);
+                    finish();
                 }
-                finish();
             });
         }).start();
+    }
+
+    /** Into the registry: the one already open stays (same batch, next card); else it opens. */
+    private void open(ArrayList<String> paths) {
+        startActivity(new Intent(this, RegistryActivity.class)
+                .putStringArrayListExtra(RegistryActivity.EXTRA_SHARED, paths)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
+    /** The small box over WhatsApp: how many photos of this person are waiting; more, or into a card. */
+    private void ask(File pile, int n) {
+        if (isFinishing() || isDestroyed()) { // Back while it was being copied: kept, no box
+            toast("📷 Kept (" + n + " waiting) - share the next photo of this person");
+            return;
+        }
+        android.app.AlertDialog d =new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("📷 " + n + (n == 1 ? " photo" : " photos") + " of this person")
+                .setMessage("WhatsApp shares one photo at a time. Share this person's next photo the same way "
+                        + "and it is added here.\n\nAll of them shared? Tap PUT IN CARD - they all go into one card on Batch.")
+                .setPositiveButton("Put in card", (x, w) -> putInCard(pile))
+                .setNegativeButton("More photos", (x, w) -> toast("📷 Kept - now share the next photo of this person"))
+                .create();
+        d.setOnDismissListener(x -> finish()); // also on Back / a tap outside: the photos stay waiting
+        d.show();
+    }
+
+    /** All the waiting photos, in the order they were shared, into one card. */
+    private void putInCard(File pile) {
+        File ready = new File(pile.getParentFile(), String.valueOf(System.currentTimeMillis()));
+        ArrayList<String> paths = new ArrayList<>();
+        if (pile.renameTo(ready)) for (File f : photos(ready)) paths.add(f.getAbsolutePath());
+        if (paths.isEmpty()) toast("Those photos are gone - share them again");
+        else open(paths);
+    }
+
+    /** This share's photos join the waiting ones (numbered on from them): how many are waiting now. */
+    static int addToPile(List<String> paths, File pile) {
+        //noinspection ResultOfMethodCallIgnored
+        pile.mkdirs();
+        int n = photos(pile).size();
+        File from = null;
+        for (String p : paths) {
+            File f = new File(p);
+            from = f.getParentFile();
+            File to = new File(pile, (++n) + "-" + f.getName().replaceFirst("^\\d+-", ""));
+            if (!f.renameTo(to)) n--;
+        }
+        if (from != null && !from.equals(pile)) RegistryActivity.deleteTree(from);
+        return photos(pile).size();
+    }
+
+    /** The photos in a folder, in the order they were shared (the number in front of each name). */
+    static List<File> photos(File dir) {
+        File[] in = dir.listFiles(File::isFile);
+        List<File> out = new ArrayList<>();
+        if (in != null) java.util.Collections.addAll(out, in);
+        out.sort(java.util.Comparator.comparingInt(ShareActivity::number));
+        return out;
+    }
+
+    private static int number(File f) {
+        String s = f.getName();
+        int dash = s.indexOf('-');
+        try {
+            return dash > 0 ? Integer.parseInt(s.substring(0, dash)) : Integer.MAX_VALUE;
+        } catch (NumberFormatException e) {
+            return Integer.MAX_VALUE;
+        }
     }
 
     /**
@@ -106,9 +186,7 @@ public class ShareActivity extends Activity {
     }
 
     /** Each photo into cache/shared/<now>/ (made smaller if huge): the paths, in order. */
-    private ArrayList<String> copy(List<Uri> uris) {
-        File root = new File(getCacheDir(), "shared");
-        sweep(root);
+    private ArrayList<String> copy(List<Uri> uris, File root) {
         File dir = new File(root, String.valueOf(System.currentTimeMillis()));
         ArrayList<String> paths = new ArrayList<>();
         if (!dir.mkdirs() && !dir.isDirectory()) return paths;
@@ -213,7 +291,10 @@ public class ShareActivity extends Activity {
         return s.isEmpty() ? "photo-" + n : s;
     }
 
-    /** Shares older than 2 hours: deleted (the registry deletes its own once they are in a card). */
+    /**
+     * Shares older than 2 hours: deleted (the registry deletes its own once they are in a card), and
+     * so are photos left waiting that long (2 hours after the last one was added).
+     */
     private static void sweep(File root) {
         File[] old = root.listFiles();
         if (old == null) return;
