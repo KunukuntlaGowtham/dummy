@@ -398,6 +398,73 @@ public class AdminShots {
                 + "handed over only on the registry; stale answer ignored; Person 1 and 2 filled; copies deleted; Keep open");
     }
 
+    /** A share screen's box over WhatsApp, once its copying (a background thread) is done. */
+    static android.app.AlertDialog boxAfter(android.app.Dialog before) throws Exception {
+        for (int i = 0; i < 250; i++) {
+            Thread.sleep(20);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            android.app.Dialog d = org.robolectric.shadows.ShadowAlertDialog.getLatestDialog();
+            if (d != null && d != before && d.isShowing()) return (android.app.AlertDialog) d;
+        }
+        throw new AssertionError("No box over WhatsApp after the share");
+    }
+
+    static String titleOf(android.app.AlertDialog d) {
+        return String.valueOf(org.robolectric.Shadows.shadowOf(d).getTitle());
+    }
+
+    /** WhatsApp shares one photo at a time: they wait together, then go into ONE card. */
+    @Test
+    public void shareOneAtATime() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("session", 0).edit().clear().putString("email", "admin@example.com")
+                .putString("refresh", "test-refresh").commit();
+        org.robolectric.shadows.ShadowContentResolver cr = org.robolectric.Shadows.shadowOf(app.getContentResolver());
+        android.net.Uri a = android.net.Uri.parse("content://com.whatsapp.provider.media/item/201");
+        android.net.Uri b = android.net.Uri.parse("content://com.whatsapp.provider.media/item/202");
+        cr.registerInputStream(a, new java.io.ByteArrayInputStream(picture(0xFF22AA55, Bitmap.CompressFormat.JPEG)));
+        cr.registerInputStream(b, new java.io.ByteArrayInputStream(picture(0xFFAA2255, Bitmap.CompressFormat.JPEG)));
+        File pile = new File(new File(app.getCacheDir(), "shared"), ShareActivity.PILE);
+
+        // Photo 1, shared alone: kept, a box says 1 is waiting; nothing opened yet.
+        org.robolectric.android.controller.ActivityController<ShareActivity> s1 = Robolectric.buildActivity(ShareActivity.class,
+                new android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/jpeg")
+                        .putExtra(android.content.Intent.EXTRA_STREAM, a)).setup();
+        android.app.AlertDialog d1 = boxAfter(null);
+        expect(titleOf(d1).equals("📷 1 photo of this person"), "box 1: " + titleOf(d1));
+        expect(org.robolectric.Shadows.shadowOf(s1.get()).getNextStartedActivity() == null, "nothing opened after photo 1");
+        expect(ShareActivity.photos(pile).size() == 1, "photo 1 waiting");
+        d1.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick(); // MORE PHOTOS
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        expect(s1.get().isFinishing() && latestToast().contains("share the next photo"), "more photos: back to WhatsApp, " + latestToast());
+
+        // Photo 2: the box says 2 are waiting → PUT IN CARD → the registry gets both, as one person.
+        org.robolectric.android.controller.ActivityController<ShareActivity> s2 = Robolectric.buildActivity(ShareActivity.class,
+                new android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/jpeg")
+                        .putExtra(android.content.Intent.EXTRA_STREAM, b)).setup();
+        android.app.AlertDialog d2 = boxAfter(d1);
+        expect(titleOf(d2).equals("📷 2 photos of this person"), "box 2: " + titleOf(d2));
+        d2.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick(); // PUT IN CARD
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        android.content.Intent open = org.robolectric.Shadows.shadowOf(s2.get()).getNextStartedActivity();
+        expect(open != null && open.getComponent().getClassName().endsWith(".RegistryActivity"), "registry opened: " + open);
+        ArrayList<String> paths = open.getStringArrayListExtra(RegistryActivity.EXTRA_SHARED);
+        expect(paths != null && paths.size() == 2, "both photos, one person: " + paths);
+        expect(new File(paths.get(0)).getName().startsWith("1-") && new File(paths.get(1)).getName().startsWith("2-"), "in the order shared: " + paths);
+        File dir = new File(paths.get(0)).getParentFile();
+        expect(!dir.equals(pile) && new File(app.getCacheDir(), "shared").equals(dir.getParentFile()), "handed over from its own folder: " + dir);
+        expect(!pile.exists(), "nothing left waiting");
+        expect(s2.get().isFinishing(), "the box closes");
+        // The registry takes them as one hand-over (one card).
+        RegistryActivity reg = Robolectric.buildActivity(RegistryActivity.class, open).setup().get();
+        android.webkit.WebView w = webOf(reg);
+        pageLoads(w, RegistryActivity.SITE);
+        expect(lastJs(w).endsWith("(1);") && (int) page(w, "shareCount") == 2, "one hand-over with 2 photos");
+
+        // Several at once (the gallery), nothing waiting: straight into a card, no box (shareToBatch).
+        System.out.println("ONE-AT-A-TIME-OK: 1 waiting → 2 waiting → PUT IN CARD → one card with both, in order");
+    }
+
     @Test
     public void shareSignedOut() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
